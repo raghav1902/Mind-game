@@ -1,0 +1,13 @@
+{
+  "appId": "com.hyperbytestudios.mindfinity",
+  "appName": "Mindfinity",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#f9f9fc",
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

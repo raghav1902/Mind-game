@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <title>Privacy, Terms &amp; Transparency · Mindfinity</title>
+  <link rel="icon" href="./icon.svg">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="topBar">
+    <div class="bar">
+      <div class="brandWrap">
+        <a class="brand" href="./index.html" style="text-decoration:none;color:inherit">
+          <img src="./icon.svg" alt="">Mindfinity
+        </a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="settings">
+      <h1 class="pageTitle">Privacy, Terms &amp; Legal</h1>
+      <p class="lead">Effective date: December 2026 · HyperByte Studios · Application ID: <code>com.hyperbytestudios.mindfinity</code></p>
+      <div class="panel" style="gap:12px">
+        <h2 style="margin:0">1. Privacy Policy &amp; Local-Only Architecture</h2>
+        <p style="margin:0;line-height:1.6">Mindfinity is an offline-first brain puzzle and learning app for all ages. Mindfinity has no user accounts, no advertisements, no behavioral analytics SDKs, and transmits zero personal or gameplay data to any developer server.</p>
+
+        <h2 style="margin:8px 0 0">2. On-Device Profile &amp; Gameplay Data</h2>
+        <p style="margin:0;line-height:1.6">All optional profile entries (display name, avatar, age group, skill level, daily goal, joining date) and gameplay state (stars, coins, streaks, unlocked themes, Mind DNA skill profile, recent mistake review queue, and notification/accessibility preferences) are stored locally in browser/WebView storage under key <code>mindfinity.v1</code>, alongside offline bundle caching via Service Worker Cache Storage.</p>
+
+        <h2 style="margin:8px 0 0">3. Android Auto Backup &amp; Permissions Audit</h2>
+        <p style="margin:0;line-height:1.6">The Android manifest declares <code>android:allowBackup="true"</code>. If you enable Android device backup on your phone, Google Android OS may include local app storage in your encrypted personal OS backup; Mindfinity itself has no server access to it. Permissions in <code>AndroidManifest.xml</code> are limited to:</p>
+        <ul style="margin:0;padding-left:18px;line-height:1.6">
+          <li><strong>INTERNET:</strong> Declared for the Capacitor local WebView container (no external tracking or ad calls).</li>
+          <li><strong>VIBRATE:</strong> Used for optional move/win haptic feedback when Haptics is enabled.</li>
+          <li><strong>POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED &amp; WAKE_LOCK:</strong> Used strictly to schedule and restore optional on-device Daily/Workout reminders when enabled (with <code>SCHEDULE_EXACT_ALARM</code> explicitly removed).</li>
+        </ul>
+
+        <h2 style="margin:8px 0 0">4. Children’s Privacy</h2>
+        <p style="margin:0;line-height:1.6">When Under-13 / Kids Mode is selected, Mindfinity operates identically offline with zero tracking, zero ads, and zero external links inside puzzle screens.</p>
+
+        <h2 style="margin:8px 0 0">5. Learning Disclaimer (Mind DNA)</h2>
+        <p style="margin:0;line-height:1.6">Mind DNA six-axis metrics, Brain Rank, and performance trends reflect in-game puzzle accuracy, hint independence, difficulty, and pacing solely for personal learning and entertainment. They are not an IQ score, medical advice, or cognitive/clinical diagnosis.</p>
+
+        <h2 style="margin:8px 0 0">6. Terms of Use &amp; Your Data Controls</h2>
+        <p style="margin:0;line-height:1.6">Mindfinity is provided offline for personal recreational and educational use. You can export JSON backups, restore backups, switch/delete local profiles, clear cached assets, reset settings, reset progress, or permanently erase all local data anytime inside <strong>Settings → Privacy &amp; Data</strong>.</p>
+
+        <h2 style="margin:8px 0 0">7. Open Source Licences</h2>
+        <p style="margin:0;line-height:1.6">Built with Capacitor open-source runtime components (<code>@capacitor/core</code>, <code>@capacitor/android</code>, <code>@capacitor/app</code>, <code>@capacitor/haptics</code>, <code>@capacitor/status-bar</code>, <code>@capacitor/local-notifications</code>) under the MIT License.</p>
+
+        <div class="actions" style="margin-top:8px">
+          <a class="primary" href="./index.html" style="text-decoration:none">Back to Mindfinity</a>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

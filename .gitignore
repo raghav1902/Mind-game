@@ -1,0 +1,5 @@
+node_modules/
+Mind game/
+.DS_Store
+Thumbs.db
+*.log

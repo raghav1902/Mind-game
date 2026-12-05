@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const root=new URL('./dist/',import.meta.url);
+const handlers={}, files=new Map(), removed=[];
+let network=true;
+const cache={async addAll(paths){for(const url of paths){const key=new URL(url,'https://puzzle.test/').pathname;const body=fs.readFileSync(new URL(url==='./'?'index.html':url,root));files.set(key,body)}},async match(req){return files.get(new URL(typeof req==='string'?req:req.url,'https://puzzle.test/').pathname)}};
+const context={URL,caches:{open:async()=>cache,keys:async()=>['mindfinity-older','unrelated'],delete:async key=>removed.push(key)},location:{origin:'https://puzzle.test'},fetch:async()=>{if(!network)throw Error('Offline')},self:{addEventListener:(name,fn)=>handlers[name]=fn,skipWaiting:async()=>{},clients:{claim:async()=>{}}}};
+vm.runInNewContext(fs.readFileSync(new URL('sw.js',root),'utf8'),context);
+let work;const lifecycle={waitUntil:p=>work=p};
+handlers.install(lifecycle);await work;handlers.activate(lifecycle);await work;
+assert.deepEqual(removed,['mindfinity-older']);network=false;
+for(const key of files.keys()){handlers.fetch({request:{method:'GET',url:'https://puzzle.test'+key},respondWith:p=>work=p});assert((await work).length>0)}
+handlers.fetch({request:{method:'GET',mode:'navigate',url:'https://puzzle.test/offline'},respondWith:p=>work=p});assert.match((await work).toString(),/Mindfinity/);
+for(const file of fs.readdirSync(root).filter(f=>f.endsWith('.js')&&f!=='sw.js'))assert(files.has('/'+file));
+assert.equal(JSON.parse(files.get('/campaign.json')).length,1200);
+console.log('Offline install and activation handlers passed. All '+files.size+' cached resources and navigation fallback served with network disabled.');
+// A local refresh should see edits and cache the newest successful response.
+context.location.origin='http://localhost:4173';
+const request={method:'GET',url:'http://localhost:4173/app.js'};
+const old=files.get('/app.js');
+context.fetch=async(req,options)=>{assert.equal(options.cache,'no-store');return new Response('updated module')};
+cache.put=async(req,response)=>files.set(new URL(req.url).pathname,await response.text());
+handlers.fetch({request,respondWith:p=>work=p});
+assert.equal(await (await work).text(),'updated module');
+context.fetch=async()=>{throw Error('Offline')};
+handlers.fetch({request,respondWith:p=>work=p});
+assert.equal(await work,'updated module');
+files.set('/app.js',old);
+console.log('Localhost refresh and offline fallback passed.');

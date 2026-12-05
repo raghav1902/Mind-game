@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mindfinity</string>
+    <string name="title_activity_main">Mindfinity</string>
+    <string name="package_name">com.hyperbytestudios.mindfinity</string>
+    <string name="custom_url_scheme">com.hyperbytestudios.mindfinity</string>
+</resources>

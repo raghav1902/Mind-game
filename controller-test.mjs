@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {pathStep,slideHint} from './dist/late.js';
+// Exercise the game controller without requiring a browser or an external DOM package.
+const nodes=new Map();
+function element(selector){if(!nodes.has(selector))nodes.set(selector,{innerHTML:'',style:{},dataset:{},open:false,addEventListener(){},showModal(){this.open=true},close(){this.open=false}});return nodes.get(selector)}
+globalThis.document={querySelector:element,addEventListener(){},body:{classList:{toggle(){}}}};
+globalThis.window={scrollTo(){},addEventListener(){}};
+globalThis.matchMedia=()=>({matches:false});
+const saved=new Map();globalThis.localStorage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
+globalThis.setInterval=()=>0;globalThis.setTimeout=fn=>{queueMicrotask(fn);return 0};
+const campaign=JSON.parse(fs.readFileSync(new URL('./dist/campaign.json',import.meta.url)));
+globalThis.fetch=async()=>({ok:true,json:async()=>campaign});
+const source=fs.readFileSync(new URL('./dist/app.js',import.meta.url),'utf8').replace(/from '(.\/[^']+)'/g,(_,path)=>"from '"+new URL('./dist/'+path,import.meta.url).href+"'");
+const api=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {startGame,move,game,state,mode,action,begin,home,configure,setupScreen,setup,dailyPlan,persist,dialog,sampleSolution};').toString('base64'));
+api.state.settings.tutorial=false;
+assert.match(element('#main').innerHTML,/id="onboardWizard"/);
+api.action('onbNext');assert.match(element('#main').innerHTML,/Step 2 of 4/);
+api.action('onbNext');assert.match(element('#main').innerHTML,/Step 3 of 4/);
+api.action('onbNext');assert.match(element('#main').innerHTML,/Step 4 of 4/);
+api.action('onbFinish');assert.match(element('#main').innerHTML,/id="onboardCelebrate"/);
+api.action('onbEnterHub');assert.match(element('#main').innerHTML,/id="appTour"/);
+api.action('tourFinish');
+api.state.settings.tutorial=false;
+const settle=async()=>{while(api.game.busy)await Promise.resolve()};
+async function click(kind,i){await api.move(kind,i);await settle()}
+async function solve(){const g=api.game,p=g.puzzle;await settle();
+ if(p.kind==='fill')for(const a of p.answer)await click('choice',p.choices.indexOf(a));
+ if(['sequence','memory','manipulate'].includes(p.kind))for(const i of p.answer)await click('tile',i);
+ if(p.kind==='path')for(const dest of p.answer.slice(1)){const i=p.tiles.findIndex((_,j)=>pathStep(p,g.board.route,j)?.at(-1)===dest);assert(i>=0);await click('tile',i)}
+ if(p.kind==='pairs')for(const v of new Set(p.tiles)){for(const [i,x] of p.tiles.entries())if(x===v)await click('tile',i)}
+ if(p.kind==='swap')for(const [i,v] of p.answer.entries()){if(g.board.tiles[i]===v)continue;const j=g.board.tiles.findIndex((x,k)=>k>i&&x===v);assert(j>=0);await click('tile',j);await click('tile',i)}
+ if(p.kind==='rotate')for(const [i,v] of p.answer.entries())while(g.board.tiles[i]!==v)await click('tile',i);
+ if(p.kind==='slide'){let steps=0;while(!g.finished){assert(++steps<200);const i=slideHint(p,g.board.tiles);assert(Number.isInteger(i));await click('tile',i)}}
+ assert(g.finished,'Failed to complete '+p.title);assert(api.dialog.open);
+}
+const visited=new Set();
+for(const item of campaign){const key=item.world+'/'+item.mechanic;visited.add(key);api.startGame('adventure',item);await solve();assert(api.state.stars[item.id]>0)}
+const before=Object.keys(api.state.stars).length;
+api.configure('practice',0,0);assert.match(element('#main').innerHTML,/Guided practice/);api.setup.guided=false;api.begin();await solve();assert.equal(api.state.practice,1);assert.equal(Object.keys(api.state.stars).length,before);
+api.configure('endless',-1);assert.match(element('#main').innerHTML,/Relaxed/);api.begin();await solve();
+api.configure('daily');api.begin();const first=api.game.puzzle;await solve();const balance=api.state.coins;
+api.configure('daily');api.begin();assert.deepEqual(api.game.puzzle,first);await solve();assert.equal(api.state.coins,balance);assert.equal(Object.keys(api.state.days).length,1);
+const item=campaign.find(x=>x.puzzle.kind==='fill'&&x.puzzle.answer.length>1);
+api.startGame('adventure',item);await click('choice',item.puzzle.choices.indexOf(item.puzzle.answer[0]));api.action('pause');api.home();api.startGame('adventure',item,true);assert.equal(api.game.board.filled.length,1);api.action('undo');assert.equal(api.game.board.filled.length,0);
+console.log('Passed playable move sequences for all '+campaign.length+' campaign levels across '+visited.size+' mechanics, mode isolation, daily determinism and reward limits, campaign resume and undo.');
+
+const memory=campaign.find(item=>item.puzzle.kind==='memory');
+api.setup.guided=false;
+api.startGame('practice',memory);
+await settle();
+await click('tile',memory.puzzle.answer[0]);
+const progress=structuredClone(api.game.board);
+api.action('watch');await settle();
+assert.deepEqual(api.game.board,progress);
+assert.match(api.game.hint,/step 2/);
+assert.equal(api.game.hints,0);
+console.log('Memory practice replay preserved progress and hint count.');
+const {countSolutions}=await import('./dist/early.js');
+const {moveLimit,starsFor,boardClue}=await import('./dist/rules.js');
+assert.equal(countSolutions(['wrong','2','2','1'],2),0);
+assert.equal(countSolutions(['0','2','2','1'],2),0);
+assert.equal(countSolutions([null,'2','2','1'],2),1);
+assert.equal(moveLimit({kind:'rotate',answer:['0','1'],tiles:['3','3']}),4);
+const sample=campaign.find(entry=>entry.puzzle.kind==='fill'&&entry.puzzle.answer.length>1);
+api.startGame('adventure',sample);
+api.action('hint');api.action('hint');
+assert.equal(api.game.hintStage,2);assert(api.game.mark>=0);
+await click('choice',sample.puzzle.choices.indexOf(sample.puzzle.answer[0]));
+api.action('hint');assert.equal(api.game.hintStage,1);assert.equal(api.game.mark,-1);
+const sudoku=campaign.find(entry=>entry.puzzle.gridRule?.boxRows).puzzle;
+assert.match(boardClue(sudoku,{filled:[]},sudoku.tiles.indexOf(null)),/row \d+, column \d+/);
+const pairs=campaign.find(entry=>entry.puzzle.kind==='pairs');
+api.startGame('adventure',pairs);await click('tile',0);await click('tile',pairs.puzzle.tiles.findIndex(v=>v!==pairs.puzzle.tiles[0]));
+assert.equal(api.game.errors,0);
+assert.equal(starsFor(api.game),3);
+api.startGame('adventure',campaign[0]);await solve();assert.equal(api.state.last,1200);
+api.startGame('practice',sample);await solve();assert(!api.dialog.innerHTML.includes('winStars'));
+console.log('Rules, per-step hints, exploration scoring, replay progression and grid validation passed.');
+
+for (const {puzzle:p} of campaign.filter(({puzzle})=>puzzle.kind==='path')) {
+  let route=[p.tiles.indexOf('S')];
+  for(const [,row,col] of api.sampleSolution(p).matchAll(/R(\d+)C(\d+)/g)){
+    route=pathStep(p,route,(Number(row)-1)*p.columns+Number(col)-1);
+    assert(route,'Invalid player input in '+p.title+' walkthrough');
+  }
+  assert.equal(p.tiles[route.at(-1)],'G');
+}
+console.log('Every campaign maze walkthrough reached its goal using the displayed input squares.');
+const {expertCrossSums,countCrossSums}=await import('./dist/expert.js');
+for(let seed=0;seed<100;seed++){
+  const p=expertCrossSums(seed),grid=[],totals=[],filled=[];
+  let hole=0;
+  for(let row=0;row<3;row++){
+    for(let col=0;col<3;col++){
+      const v=p.tiles[4*row+col];grid.push(Number(v));filled.push(Number(v??p.answer[hole++]));
+    }
+    totals.push(Number(p.tiles[4*row+3].slice(2)));
+  }
+  totals.push(...p.tiles.slice(12,15).map(s=>Number(s.slice(2))));
+  assert.equal(countCrossSums(grid,totals),1);
+  assert.equal(new Set(filled).size,9);
+  for(let i=0;i<3;i++){
+    assert.equal(filled.slice(i*3,i*3+3).reduce((s,n)=>s+n,0),totals[i]);
+    assert.equal(filled[i]+filled[i+3]+filled[i+6],totals[i+3]);
+  }
+}
+api.action('expert');await solve();api.action('another');assert.equal(api.game.puzzle.rule,'crossSums');
+console.log('Expert cross sums passed 100 unique-solution checks and the Endless replay flow.');
+api.configure('practice',3,1);api.setup.difficulty=3;api.setup.guided=false;api.begin();
+assert.equal(api.game.puzzle.rule,'lineup');assert.match(element('#main').innerHTML,/logicClues/);await solve();
+console.log('Advanced ordering clues rendered and the six-tile solution was accepted.');
+const {streakInfo}=await import('./dist/streak.js');
+const history={'2024-02-28':true,'2024-02-29':true,'2024-03-01':true};
+assert.equal(streakInfo(history,'2024-03-02').current,3);
+assert.equal(streakInfo(history,'2024-03-03').current,0);
+assert.equal(streakInfo(history,'2024-03-03').best,3);
+assert.equal(streakInfo({'2025-12-31':true,'2026-01-01':true},'2026-01-01').current,2);
+function localLabel(offset){const d=new Date();d.setDate(d.getDate()+offset);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+api.state.playedDays=Object.fromEntries([-2,-1].map(offset=>[localLabel(offset),true]));
+api.startGame('practice',sample);const oldCoins=api.state.coins;await solve();
+assert.equal(api.state.coins,oldCoins+25);assert(api.state.badges['Three in a Row']);
+api.startGame('practice',sample);await solve();assert.equal(api.state.coins,oldCoins+25);
+assert.equal(Object.keys(api.state.playedDays).length,3);
+assert.equal(JSON.parse(saved.get('mindfinity.v1')).playedDays[localLabel(0)],true);
+console.log('Leap day, year boundary, missed day, best streak, same-day replay and one-time milestone payout passed.');
+
+// Verify Settings subpages, legacy migration, multi-profile switching/deletion, quiet hours & central config
+const {migrateState,createLocalProfile,switchLocalProfile,deleteLocalProfile}=await import('./dist/profiles.js');
+const {effectiveReminderTime}=await import('./dist/settings-ui.js');
+const {missingReleaseFields}=await import('./dist/config.js');
+const legacy={experience:'Pro',stars:{1:3,2:2},coins:75,days:{'2026-12-01':{stars:3,moves:4}},settings:{largeText:true}};
+const migrated=migrateState(legacy,'2026-12-05',false);
+assert.equal(migrated.schemaVersion,2);
+assert.equal(migrated.stars[1],3);
+assert.equal(migrated.coins,75);
+assert.equal(migrated.playedDays['2026-12-01'],true);
+assert.equal(migrated.player.joinedAt,'2026-12-05');
+assert.equal(migrated.settings.fontScale,1.15);
+const emptyExpSave=migrateState({experience:'Beginner',stars:{}},'2026-12-05',false);
+assert.equal(emptyExpSave.player.onboardingDone,false);
+const p2=createLocalProfile(migrated,{name:'Kid Two',ageGroup:'kids',avatar:'tree',profilePreset:'kids'},'2026-12-05',false);
+assert.equal(Object.keys(migrated.stars).length,0);
+assert.equal(migrated.settings.relaxedMode,true);
+assert(switchLocalProfile(migrated,'p1','2026-12-05',false));
+assert.equal(migrated.stars[1],3);
+assert(deleteLocalProfile(migrated,p2,'2026-12-05',false));
+assert.equal(deleteLocalProfile(migrated,'p1','2026-12-05',false),false);
+
+for(const sub of [null,'profile','preferences','gameplay','notifications','accessibility','privacy','help','about']){
+ api.action(sub?'setSub:'+sub:'settings');
+ assert(element('#main').innerHTML.length>100,'Empty settings view: '+sub);
+}
+assert.equal(effectiveReminderTime({quietEnabled:true,quietStart:'22:00',quietEnd:'07:00',notifTime:'23:15'}).time,'07:00');
+assert.equal(effectiveReminderTime({quietEnabled:true,quietStart:'22:00',quietEnd:'07:00',notifTime:'10:30'}).shifted,false);
+api.state.stars[50]=3;const keepStar=api.state.stars[50];
+api.state.settings.relaxedMode=true;api.state.settings.smartHints=false;
+api.action('resetSettingsDo');
+assert.equal(api.state.settings.relaxedMode,false);
+assert.equal(api.state.stars[50],keepStar);
+assert(missingReleaseFields().includes('Developer supportEmail'));
+api.action('resetProgress');
+assert.equal(Object.keys(api.state.stars).length,0);
+
+// Verify DOB age derivation, 1-time age lock in Settings, locked name, interactive tour & smart streak notifications
+const {sanitizeBackupPayload}=await import('./dist/profiles.js');
+const poisoned=JSON.parse('{"stars":{"1":3},"coins":-50,"__proto__":{"polluted":true},"settings":{"fontScale":99,"effectsVolume":-10}}');
+const cleaned=sanitizeBackupPayload(poisoned);
+assert.equal(cleaned.coins,0);
+assert.equal(Object.hasOwn(cleaned,'__proto__'),false);
+assert.equal(({}).polluted,undefined);
+assert.equal(cleaned.settings.fontScale,1.5);
+assert.equal(cleaned.settings.effectsVolume,0);
+assert.equal(sanitizeBackupPayload({stars:[1,2]}),null);
+
+const {ageFromDob,ageGroupFromAge,buildNotificationPlan}=await import('./dist/notifications.js');
+assert.equal(ageFromDob('2016-05-01',new Date('2026-12-05')),10);
+assert.equal(ageGroupFromAge(10),'kids');
+assert.equal(ageGroupFromAge(15),'teen');
+assert.equal(ageGroupFromAge(30),'adult');
+assert.equal(ageGroupFromAge(65),'senior');
+assert.equal(ageFromDob('2026-01-01',new Date('2026-12-05')),null);
+
+api.state.experience='Beginner';
+api.state.player.name='Raghav';api.state.player.nameLocked=true;api.state.player.ageGroup='adult';api.state.player.ageGroupChanged=false;api.state.player.tourDone=false;
+api.home();assert.match(element('#main').innerHTML,/id="appTour"/);
+api.action('tourNext');assert.match(element('#main').innerHTML,/2\/4/);
+api.action('tourFinish');assert.equal(api.state.player.tourDone,true);
+api.action('replayTour');assert.equal(api.state.player.tourDone,false);
+api.action('setSub:profile');
+assert.match(element('#main').innerHTML,/readonly/);
+api.action('age:senior');
+assert.equal(api.dialog.open,true);
+api.action('ageLockConfirm:senior');
+assert.equal(api.state.player.ageGroup,'senior');
+assert.equal(api.state.player.ageGroupChanged,true);
+api.action('age:kids');
+assert.equal(api.state.player.ageGroup,'senior');
+
+const planPending=buildNotificationPlan({
+ state:{player:{name:'Raghav'},settings:{notifDaily:true,notifStreakSaver:true,notifTime:'23:10',quietEnabled:true,quietStart:'22:00',quietEnd:'07:00'}},
+ todaySolved:false,streakCount:5,focusName:'Number logic',hardestMech:'Arrow Alley',rank:'Puzzle Explorer',now:new Date('2026-12-05T10:00:00')
+});
+assert.equal(planPending.effectiveTime,'07:00');
+assert(planPending.notifications.some(n=>n.id===103 && /5-day streak/.test(n.title)));
+assert(planPending.notifications.some(n=>n.id===104 && /Arrow Alley/.test(n.body)));
+const planSolved=buildNotificationPlan({
+ state:{player:{name:'Raghav'},settings:{notifDaily:true,notifStreakSaver:true,notifTime:'09:00',quietEnabled:false}},
+ todaySolved:true,streakCount:6,focusName:'Number logic',now:new Date('2026-12-05T10:00:00')
+});
+assert.equal(planSolved.notifications.some(n=>n.id===103),false);
+
+console.log('Settings subpages, legacy save migration, multi-profile isolation, quiet hours, DOB/lock rules, app tour & streak alerts passed.');
