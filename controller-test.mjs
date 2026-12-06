@@ -15,8 +15,17 @@ const source=fs.readFileSync(new URL('./dist/app.js',import.meta.url),'utf8').re
 const api=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {startGame,move,game,state,mode,action,begin,home,configure,setupScreen,setup,dailyPlan,persist,dialog,sampleSolution};').toString('base64'));
 api.state.settings.tutorial=false;
 assert.match(element('#main').innerHTML,/id="onboardWizard"/);
+// Empty name must block advancing from Step 1
+api.action('onbNext');assert.match(element('#main').innerHTML,/Step 1 of 4/);
+api.state.player.name='Raghav';
 api.action('onbNext');assert.match(element('#main').innerHTML,/Step 2 of 4/);
+// Empty profession must block advancing from Step 2
+api.action('onbNext');assert.match(element('#main').innerHTML,/Step 2 of 4/);
+api.state.player.profession='Student';
 api.action('onbNext');assert.match(element('#main').innerHTML,/Step 3 of 4/);
+// Empty skill level must block advancing from Step 3
+api.action('onbNext');assert.match(element('#main').innerHTML,/Step 3 of 4/);
+api.state.player.pendingExp='Beginner';
 api.action('onbNext');assert.match(element('#main').innerHTML,/Step 4 of 4/);
 api.action('onbFinish');assert.match(element('#main').innerHTML,/id="onboardCelebrate"/);
 api.action('onbEnterHub');assert.match(element('#main').innerHTML,/id="appTour"/);
@@ -34,6 +43,17 @@ async function solve(){const g=api.game,p=g.puzzle;await settle();
  if(p.kind==='slide'){let steps=0;while(!g.finished){assert(++steps<200);const i=slideHint(p,g.board.tiles);assert(Number.isInteger(i));await click('tile',i)}}
  assert(g.finished,'Failed to complete '+p.title);assert(api.dialog.open);
 }
+// The map opens on the next campaign level across page and world boundaries.
+const initialStars=api.state.stars;
+for(const [completed,range,next] of [[0,'1–20',1],[20,'21–40',21],[46,'41–60',47],[99,'81–100',100],[100,'101–120',101],[1199,'1181–1200',1200],[1200,'1181–1200',1200]]){
+ api.state.stars=Object.fromEntries(Array.from({length:completed},(_,i)=>[i+1,2]));
+ api.action('worlds');
+ const html=element('#main').innerHTML;
+ assert(html.includes('Levels '+range));
+ assert(html.includes((completed===1200?'Replay':'Play')+' Level '+next+' · '+campaign[next-1].puzzle.title));
+ assert.equal((html.match(/class="lvlNum"/g)||[]).length,20);
+}
+api.state.stars=initialStars;
 const visited=new Set();
 for(const item of campaign){const key=item.world+'/'+item.mechanic;visited.add(key);api.startGame('adventure',item);await solve();assert(api.state.stars[item.id]>0)}
 const before=Object.keys(api.state.stars).length;
@@ -124,6 +144,62 @@ api.startGame('practice',sample);await solve();assert.equal(api.state.coins,oldC
 assert.equal(Object.keys(api.state.playedDays).length,3);
 assert.equal(JSON.parse(saved.get('mindfinity.v1')).playedDays[localLabel(0)],true);
 console.log('Leap day, year boundary, missed day, best streak, same-day replay and one-time milestone payout passed.');
+const {reconcileStreakShields,buyStreakShield,SHIELD_COST,MAX_SHIELDS}=await import('./dist/streak.js');
+const shieldState={coins:120,streakShields:0,playedDays:{'2026-12-01':true,'2026-12-02':true},shieldedDays:{}};
+assert.equal(buyStreakShield(shieldState).ok,true);
+assert.equal(shieldState.coins,120-SHIELD_COST);
+assert.equal(shieldState.streakShields,1);
+assert.equal(reconcileStreakShields(shieldState,'2026-12-04'),1);
+assert.equal(shieldState.shieldedDays['2026-12-03'],true);
+assert.equal(shieldState.streakShields,0);
+assert.equal(streakInfo(shieldState.playedDays,'2026-12-04',shieldState.shieldedDays).current,3);
+// Do not waste 1 shield on a 3-day gap where streak cannot be saved
+const gapState={coins:100,streakShields:1,playedDays:{'2026-12-01':true},shieldedDays:{}};
+assert.equal(reconcileStreakShields(gapState,'2026-12-05'),0);
+assert.equal(gapState.streakShields,1);
+// Respect MAX_SHIELDS cap
+gapState.coins=500;
+assert.equal(buyStreakShield(gapState).ok,true);
+assert.equal(buyStreakShield(gapState).ok,true);
+assert.equal(gapState.streakShields,MAX_SHIELDS);
+assert.equal(buyStreakShield(gapState).reason,'max');
+console.log('Streak Shield purchase, auto-protection, gap guard and cap passed.');
+// Verify combined 3-hint pool across levels and Watch-Ad gate when empty
+const {computeHint:checkHint}=await import('./dist/controller.js');
+api.state.hintBalance=3;
+api.startGame('adventure',sample);
+assert.equal(checkHint(api.game,api.state,false).valid,true);
+assert.equal(api.state.hintBalance,2);
+api.startGame('adventure',sample);
+assert.equal(checkHint(api.game,api.state,false).valid,true);
+assert.equal(checkHint(api.game,api.state,false).valid,true);
+assert.equal(api.state.hintBalance,0);
+const blockedHint=checkHint(api.game,api.state,false);
+assert.equal(blockedHint.valid,false);
+assert.equal(blockedHint.needAd,true);
+api.state.hintBalance=3;
+console.log('Combined 3-hint pool and Watch-Ad gate passed.');
+const {canRecoverStreak}=await import('./dist/streak.js');
+assert.equal(canRecoverStreak({'2026-12-03':true},{},'2026-12-05').canRecover,true);
+assert.equal(canRecoverStreak({'2026-12-03':true},{},'2026-12-05').missedDay,'2026-12-04');
+assert.equal(canRecoverStreak({'2026-12-02':true},{},'2026-12-05').canRecover,false);
+const {shouldTriggerInterstitial,applyStorePack}=await import('./dist/ads.js');
+const adState={adsRemoved:false,adCounter:0,coins:0,hintBalance:0,streakShields:0};
+assert.equal(shouldTriggerInterstitial({mode:'daily',id:0},adState),false);
+assert.equal(shouldTriggerInterstitial({mode:'adventure',id:5},adState),false);
+assert.equal(shouldTriggerInterstitial({mode:'adventure',id:6},adState),false);
+assert.equal(shouldTriggerInterstitial({mode:'adventure',id:7},adState),false);
+assert.equal(shouldTriggerInterstitial({mode:'adventure',id:8},adState),true);
+assert.equal(adState.adCounter,0);
+const packRes=applyStorePack('starter',adState);
+assert.equal(packRes.ok,true);
+assert.equal(adState.coins,500);
+assert.equal(adState.hintBalance,25);
+assert.equal(adState.streakShields,3);
+assert.equal(adState.adsRemoved,true);
+assert.equal(shouldTriggerInterstitial({mode:'adventure',id:12},adState),false);
+assert.equal(applyStorePack('remove_ads',adState).reason,'already_owned');
+console.log('Streak recovery, controlled interstitials and Store packs passed.');
 
 // Verify Settings subpages, legacy migration, multi-profile switching/deletion, quiet hours & central config
 const {migrateState,createLocalProfile,switchLocalProfile,deleteLocalProfile}=await import('./dist/profiles.js');

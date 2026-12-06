@@ -63,7 +63,7 @@ function numberPuzzle(m,d,r) {
     const chosen=shuffle(vals,r).slice(0,2+Math.floor(d/2)).sort((x,y)=>x-y);
     const totals=chosen.map((_,i)=>chosen.slice(0,i+1).reduce((s,v)=>s+v,0));
     return seq(vals,chosen.map(v=>vals.indexOf(v)),4,
-      'Build these running totals in order: '+totals.join(' → ')+'.',
+      'Tap numbers to reach each total: '+totals.join(' → ')+'.',
       'The first tile equals the first total. Then subtract consecutive totals.',
       'Tap '+chosen.join(', ')+' to reach '+totals.join(', ')+'.');
   }

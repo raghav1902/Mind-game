@@ -35,10 +35,21 @@ Designed for **Kids (<13)**, **Teens (13–17)**, **Adults (18–49)**, and **Se
   - **Midnight Dark** (`40` coins)
   - **Neon Arcade** (`60` coins)
   - Preferences also support **Light**, **Dark**, and **System** (`prefers-color-scheme`) theme switching with native Android Status Bar sync (`@capacitor/status-bar`).
-- **Mobile-First Smooth Gameplay & Rich Board Visuals:**
+- **Mobile-First Smooth Gameplay, Premium Typography & Rich Board Visuals:**
+  - Self-hosted **Outfit** (display) and **Plus Jakarta Sans** (UI) `.woff2` fonts (`dist/fonts/`) with proportional mobile heading spacing so puzzle titles stay crisp on every screen size.
   - Top-aligned non-shifting game stage with docked bottom controls (`Check`, `Notes`, `Undo`, `Hint`, `Restart`) and bottom-sheet modal dialogs on narrow phones.
   - Zero-flicker incremental tile/SVG updates during drag and tap moves (no jarring board flashes or layout shakes).
   - Custom inline SVG analog clocks (`Clock & Time`), layered color tube visuals (`Water Sort` / `Tower Sort`), tactile audio chimes (`AudioContext`), native Capacitor haptics (`@capacitor/haptics`), keyboard shortcuts, and offline challenge links (`#c=...`).
+- **Streak Shield, Streak Recovery & Shareable Result Cards (`dist/streak.js`, `dist/app.js`):**
+  - **Streak Shield (`50` coins, max `3`):** Automatically protects missed gap days when enough shields are held without wasting shields on unrecoverable gaps.
+  - **1-Day Streak Recovery:** Watch a short rewarded ad on Home to recover a streak broken by a single missed day.
+  - **Unique Shareable Result Card:** Win modal renders a dark-indigo gradient summary card with Wordle-style blocks, stars, and streak count — supporting 1-tap **Share Result** (text) and **Save Card** (`900×500` PNG download/share).
+- **Monetization, Combined Hint Pool & Mindfinity Store (`dist/ads.js`, `dist/controller.js`):**
+  - **Combined 3 Free Hints Pool:** Players start with `3` free hints total across non-practice modes; refilling unlocks `+2` hints via Rewarded Ad.
+  - **2× Coins on Win:** Optional Rewarded Ad button on the win screen doubles coins earned for that puzzle.
+  - **Controlled Interstitials:** Skippable interstitials appear only in Campaign mode after Level 5 every 3 levels (never in Daily Challenge, Practice, Workout, Endless, or mid-puzzle).
+  - **Mindfinity Store:** Starter Bundle (`₹99`), Remove Ads Pack (`₹149`), 25 Hints Bundle (`₹49`), and 500 Coins Pack (`₹49`) accessible from the top-bar coin pill or hint prompt.
+- **Validated 4-Step Onboarding Wizard:** Enforces valid Display Name, Profession/Stage selection, and Skill Level calibration before advancing.
 
 ---
 

@@ -92,7 +92,7 @@ function ordered(r,d,type){
  }else{
   const route=type==='signal'?symbols:letters;
   ordered=indices(n).map(i=>route[i]+' → '+route[i+1]);
-  objective='Start at '+route[0]+'. Tap each link whose left end matches the previous right end until you reach '+route[n]+'.';
+  objective='Start at '+route[0]+'. Match each right end to the next left end. Finish at '+route[n]+'.';
   explanation='Adjacent links share an endpoint and every link is used once.';
  }
  const tiles=shuffled(ordered,r);

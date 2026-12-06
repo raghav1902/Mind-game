@@ -1,8 +1,8 @@
 /* Multi-profile local state management & safe legacy save migration. */
 
 export const PROFILE_KEYS = [
-  'experience', 'profile', 'player', 'dailySolved', 'stars', 'clean', 'coins',
-  'practice', 'days', 'playedDays', 'workout', 'dna', 'mistakes', 'badges',
+  'experience', 'profile', 'player', 'dailySolved', 'stars', 'clean', 'coins', 'hintBalance', 'adsRemoved', 'adCounter',
+  'practice', 'days', 'playedDays', 'streakShields', 'shieldedDays', 'workout', 'dna', 'mistakes', 'badges',
   'last', 'theme', 'unlockedThemes', 'stats', 'settings', 'seen', 'session'
 ];
 
@@ -12,6 +12,61 @@ export const rankTitleFor = done =>
   : done >= 200 ? 'Pattern Scholar'
   : done >= 50 ? 'Puzzle Explorer'
   : 'Curious Beginner';
+
+export const ageGroups = [
+  { id: 'kids', label: 'Kids (<13)', short: 'Kids', profile: 'kids' },
+  { id: 'teen', label: 'Teen (13–17)', short: 'Teen', profile: 'learner' },
+  { id: 'adult', label: 'Adult (18–49)', short: 'Adult', profile: 'learner' },
+  { id: 'senior', label: 'Senior (50+)', short: 'Senior', profile: 'elder' }
+];
+
+export const profiles = {
+  kids: { label: 'Kids (6–12)', short: 'Kids Mode', desc: 'Larger text, relaxed pace, guided hints & voice help.' },
+  learner: { label: 'Learner (13–45)', short: 'Learner Mode', desc: 'Balanced progression, streaks & timed rounds.' },
+  elder: { label: 'Elder (50+)', short: 'Elder Comfort', desc: 'Large clear tiles, no timer & daily brain walk.' }
+};
+
+export function ageFromDob(dobStr, refDate = new Date()) {
+  if (!dobStr || !/^\d{4}-\d{2}-\d{2}$/.test(String(dobStr))) return null;
+  const [y, m, d] = String(dobStr).split('-').map(Number);
+  const birth = new Date(y, m - 1, d);
+  if (Number.isNaN(birth.getTime()) || birth.getFullYear() !== y || birth.getMonth() !== m - 1 || birth.getDate() !== d) return null;
+  let age = refDate.getFullYear() - y;
+  const monthDiff = refDate.getMonth() - (m - 1);
+  if (monthDiff < 0 || (monthDiff === 0 && refDate.getDate() < d)) age--;
+  if (age < 3 || age > 115) return null;
+  return age;
+}
+
+export function ageGroupFromAge(age) {
+  if (age == null) return null;
+  if (age < 13) return 'kids';
+  if (age <= 17) return 'teen';
+  if (age <= 49) return 'adult';
+  return 'senior';
+}
+
+export function effectiveReminderTime(s) {
+  const t = s.notifTime || '09:00';
+  if (!s.quietEnabled) return { time: t, shifted: false };
+  const toMin = v => { const [h, m] = String(v || '00:00').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+  const m = toMin(t), qs = toMin(s.quietStart || '22:00'), qe = toMin(s.quietEnd || '07:00');
+  const inQuiet = qs <= qe ? (m >= qs && m < qe) : (m >= qs || m < qe);
+  return inQuiet ? { time: s.quietEnd || '07:00', shifted: true } : { time: t, shifted: false };
+}
+
+export function applyProfilePreset(state, id) {
+  if (!profiles[id]) return false;
+  state.profile = id;
+  if (id === 'kids' || id === 'elder') {
+    if (state.experience) state.experience = 'Beginner';
+    Object.assign(state.settings, { tutorial: true, largeText: true, largeTargets: true, fontScale: 1.15, tts: true, relaxedMode: true, confirmRestart: true });
+  } else {
+    if (state.experience) state.experience = 'Intermediate';
+    Object.assign(state.settings, { tutorial: true, largeText: false, largeTargets: false, fontScale: 1, tts: false, relaxedMode: false, confirmRestart: true });
+  }
+  return true;
+}
 
 export function buildDefaultState(dateStr, defaultReduced = false) {
   return {
@@ -37,9 +92,14 @@ export function buildDefaultState(dateStr, defaultReduced = false) {
     stars: {},
     clean: {},
     coins: 0,
+    hintBalance: 3,
+    adsRemoved: false,
+    adCounter: 0,
     practice: 0,
     days: {},
     playedDays: {},
+    streakShields: 0,
+    shieldedDays: {},
     workout: {},
     dna: { skills: {}, baseline: null, history: [] },
     mistakes: {},
@@ -119,6 +179,10 @@ export function sanitizeBackupPayload(raw) {
   if (!raw.stars || typeof raw.stars !== 'object' || Array.isArray(raw.stars)) return null;
   const clean = sanitizeJsonValue(raw);
   if (clean.coins != null) clean.coins = Math.max(0, Math.min(1000000, Math.floor(Number(clean.coins) || 0)));
+  if (clean.hintBalance != null) clean.hintBalance = Math.max(0, Math.min(999, Math.floor(Number(clean.hintBalance) || 0)));
+  if (clean.adsRemoved != null) clean.adsRemoved = Boolean(clean.adsRemoved);
+  if (clean.adCounter != null) clean.adCounter = Math.max(0, Math.min(20, Math.floor(Number(clean.adCounter) || 0)));
+  if (clean.streakShields != null) clean.streakShields = Math.max(0, Math.min(3, Math.floor(Number(clean.streakShields) || 0)));
   if (clean.settings && typeof clean.settings === 'object') {
     const numClamp = (v, min, max, fallback) => {
       const n = Number(v);
@@ -155,6 +219,11 @@ export function migrateState(raw, dateStr, defaultReduced = false) {
     stars: { ...raw.stars },
     clean: { ...raw.clean },
     days: { ...raw.days },
+    hintBalance: raw.hintBalance == null ? 3 : Math.max(0, Math.min(999, Math.floor(Number(raw.hintBalance) || 0))),
+    adsRemoved: Boolean(raw.adsRemoved),
+    adCounter: Math.max(0, Math.min(20, Math.floor(Number(raw.adCounter) || 0))),
+    shieldedDays: { ...raw.shieldedDays },
+    streakShields: Math.max(0, Math.min(3, Math.floor(Number(raw.streakShields) || 0))),
     workout: { ...raw.workout },
     dna: {
       skills: { ...raw.dna?.skills },
@@ -252,10 +321,8 @@ export function createLocalProfile(state, { name = '', dob = '', profession = ''
     joinedAt: dateStr
   };
   fresh.experience = experience;
-  fresh.profile = profilePreset;
-  if (profilePreset === 'kids' || profilePreset === 'elder') {
-    Object.assign(fresh.settings, { largeText: true, fontScale: 1.15, tts: true, largeTargets: true, relaxedMode: true, tutorial: true });
-  }
+  if (profilePreset) applyProfilePreset(fresh, profilePreset);
+  else fresh.profile = null;
   state.profiles.order.push(id);
   state.profiles.list[id] = extractProfileSnapshot(fresh, fresh);
   state.profiles.activeId = id;

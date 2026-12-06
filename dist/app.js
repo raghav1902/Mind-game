@@ -1,11 +1,12 @@
-import {dnaSkills,ensureDna,recordDnaSolve,analyzeDna,renderDnaRadar,strengthReason,recordMistake,topMistakes} from './dna.js';
+import {dnaSkills,ensureDna,analyzeDna,renderDnaRadar,strengthReason,topMistakes} from './dna.js';
 import {appConfig,missingReleaseFields,readRuntimeAppInfo} from './config.js';
-import {buildDefaultState,migrateState,sanitizeBackupPayload,syncActiveIntoRegistry,switchLocalProfile,createLocalProfile,deleteLocalProfile,rankTitleFor} from './profiles.js';
-import {renderSettingsView,subpageTitles,effectiveReminderTime,professionOptions} from './settings-ui.js';
-import {ageFromDob,ageGroupFromAge,buildNotificationPlan} from './notifications.js';
-import {streakInfo} from './streak.js';
-import {expertCrossSums,expertLineup} from './expert.js';
-import {starsFor,ruleText,boardClue} from './rules.js';
+import {showRewardedAd,shouldTriggerInterstitial,showInterstitialAd,STORE_PACKS,applyStorePack,HINT_AD_REWARD} from './ads.js';
+import {buildDefaultState,migrateState,sanitizeBackupPayload,syncActiveIntoRegistry,switchLocalProfile,createLocalProfile,deleteLocalProfile,rankTitleFor,ageGroups,profiles,ageFromDob,ageGroupFromAge,effectiveReminderTime,applyProfilePreset} from './profiles.js';
+import {renderSettingsView,subpageTitles,professionOptions} from './settings-ui.js';
+import {buildNotificationPlan} from './notifications.js';
+import {streakInfo,reconcileStreakShields,buyStreakShield,canRecoverStreak,SHIELD_COST,MAX_SHIELDS} from './streak.js';
+import {ruleText,equalJumpExample} from './rules.js';
+import {supportsNotes,nextHole,computeElapsed,createGameSession,buildSessionSnapshot,computeHint,applyBoardMove,completeGame,sampleSolution} from './controller.js';
 import {worlds,categories,tints,worldIcons,icon} from './ui.js';
 import {mechanics,fresh,hash,levelPlan} from './engine.js';
 const $=s=>document.querySelector(s), main=$('#main'),dialog=$('#dialog');
@@ -18,25 +19,16 @@ const themes=[
  {id:'midnight',name:'Midnight Dark',cost:40,preview:['#161523','#8b6cf6','#254a3a'],desc:'Low-glare night mode for dark rooms.'},
  {id:'neon',name:'Neon Arcade',cost:60,preview:['#0f1021','#00d2ff','#1c4356'],desc:'Electric cyan and synthwave glow.'}
 ];
-const ageGroups=[
- {id:'kids',label:'Kids (<13)',short:'Kids',profile:'kids'},
- {id:'teen',label:'Teen (13–17)',short:'Teen',profile:'learner'},
- {id:'adult',label:'Adult (18–49)',short:'Adult',profile:'learner'},
- {id:'senior',label:'Senior (50+)',short:'Senior',profile:'elder'}
-];
 const avatars=['stars','castle','tree','crown','bulb','shapes'];
-const profiles={
- kids:{label:'Kids (6–12)',short:'Kids Mode',desc:'Larger text, relaxed pace, guided hints & voice help.'},
- learner:{label:'Learner (13–45)',short:'Learner Mode',desc:'Balanced progression, streaks & timed rounds.'},
- elder:{label:'Elder (50+)',short:'Elder Comfort',desc:'Large clear tiles, no timer & daily brain walk.'}
-};
 const dateKey=(date=new Date())=>[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 const defaultReduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const defaults=buildDefaultState(dateKey(),defaultReduced);
 let state=migrateState(null,dateKey(),defaultReduced);
 try{const old=JSON.parse(localStorage.getItem('mindfinity.v1')||'{}');state=migrateState(old,dateKey(),defaultReduced)}catch{}
+const initialShieldsUsed=reconcileStreakShields(state,dateKey());
+if(initialShieldsUsed>0){try{localStorage.setItem('mindfinity.v1',JSON.stringify(state))}catch{}}
 let page='home',settingsSub=null,world=0,mapFilter=-1,mode='adventure',game=null,returnGame=null,setup={world:0,mechanic:0,difficulty:1,timed:false,guided:true},campaign=[],audioCtx,musicTick,melody=0,flashes=0,toastTimeout,storageOK=true,dnaShowBaseline=false,wakeLockRef=null,wrongFlash=false,wrongTimer=null,cachedAssetCount=0,tourStep=0,onboardStep=0,onboardCelebrating=false,celebrateTimer=null;
-let runtimeInfoCache={name:appConfig.appName,id:appConfig.packageId,version:appConfig.fallbackVersion,build:appConfig.fallbackBuild,platform:'Web / PWA',dynamic:false};
+let runtimeInfoCache={name:appConfig.appName,id:appConfig.packageId,version:appConfig.fallbackVersion,build:appConfig.fallbackBuild,platform:'Web / PWA',dynamic:false},lastWinSummary=null,pendingInterstitial=false,interstitialAbort=null;
 const total=()=>Object.keys(state.stars).length,unlocked=()=>Math.min(1200,total()+1),starCount=()=>Object.values(state.stars).reduce((a,b)=>a+b,0);
 const completeIn=w=>Object.keys(state.stars).filter(i=>Math.floor((i-1)/100)===w).length;
 function save(){try{syncActiveIntoRegistry(state,dateKey(),defaultReduced);localStorage.setItem('mindfinity.v1',JSON.stringify(state));storageOK=true}catch{storageOK=false;toast('Browser storage is full. Export your progress in Settings.')}style()}
@@ -121,16 +113,7 @@ function style(){
  syncWakeLock();
 }
 function applyProfile(id){
- if(!profiles[id])return;
- state.profile=id;
- if(id==='kids'||id==='elder'){
-  if(state.experience)state.experience='Beginner';
-  Object.assign(state.settings,{tutorial:true,largeText:true,largeTargets:true,fontScale:1.15,tts:true,relaxedMode:true,confirmRestart:true});
- }else{
-  if(state.experience)state.experience='Intermediate';
-  Object.assign(state.settings,{tutorial:true,largeText:false,largeTargets:false,fontScale:1,tts:false,relaxedMode:false,confirmRestart:true});
- }
- save();
+ if(applyProfilePreset(state,id))save();
 }
 function speak(text){
  if(!state.settings.tts||typeof window==='undefined'||!('speechSynthesis' in window))return;
@@ -143,9 +126,9 @@ function worldTone(step=0,len=.08,type='sine'){const root=worldRoots[(game?.worl
 function tone(f=420,length=.07,type='sine',music=false){const s=state.settings;if(s.mute||!(music?s.music:s.effects))return;try{audioCtx??=new AudioContext();if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});const now=audioCtx.currentTime,peak=Math.max(.00011,(music?s.musicVolume:s.effectsVolume)*.0008),o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(peak,now+.012);g.gain.exponentialRampToValueAtTime(.0001,now+length);o.connect(g).connect(audioCtx.destination);o.start(now);o.stop(now+length);if(!music&&type==='sine'&&f>=220){const h=audioCtx.createOscillator(),hg=audioCtx.createGain();h.type='triangle';h.frequency.value=f*2;hg.gain.setValueAtTime(.0001,now);hg.gain.exponentialRampToValueAtTime(Math.max(.00011,peak*.22),now+.01);hg.gain.exponentialRampToValueAtTime(.0001,now+Math.min(length,.12));h.connect(hg).connect(audioCtx.destination);h.start(now);h.stop(now+Math.min(length,.12))}}catch{}}
 function music(){clearInterval(musicTick);musicTick=null;if(state.settings.music&&!state.settings.mute)musicTick=setInterval(()=>{if(!document.hidden)tone([261.6,329.6,392,523.3,440,349.2,293.7,392][melody++%8],1.4,'sine',true)},1100)}
 const experiences=['Beginner','Intermediate','Pro','Skip'],expText=["I'm new to brain puzzles.","I have played puzzle games before.","I love challenging brain puzzles.","Let me explore on my own."];
-const experienceOptions=(current)=>experiences.map((x,i)=>'<option value="'+x+'" '+(current===x?'selected':'')+'>'+x+'</option>').join('');
+const experienceOptions=(current,includeBlank=false)=>(includeBlank?'<option value="" '+(!current?'selected':'')+'>Select skill level…</option>':'')+experiences.map((x)=>'<option value="'+x+'" '+(current===x?'selected':'')+'>'+x+'</option>').join('');
 function setExperience(value){state.experience=value;state.settings.tutorial=value!=='Pro'&&value!=='Skip';save()}
-const playStreak=()=>streakInfo(state.playedDays,dateKey());
+const playStreak=()=>{if(reconcileStreakShields(state,dateKey())>0)save();return streakInfo(state.playedDays,dateKey(),state.shieldedDays);};
 const badges=[
  ['Three in a Row','Finish a puzzle on three consecutive days.',3,()=>playStreak().best,'calendar',25],
  ['Weekly Regular','Finish a puzzle on seven consecutive days.',7,()=>playStreak().best,'calendar',50],
@@ -175,7 +158,7 @@ function nav(){
 }
 function tool(a,label,i){return '<button class="iconBtn" data-act="'+a+'" title="'+label+'" aria-label="'+label+'">'+icon(i)+'</button>'}
 function screen(name){page=name;flashes++;if(name!=='game'&&main.dataset)main.dataset.gameSig='';if(name!=='settings')settingsSub=null;style();nav();window.scrollTo(0,0);if(dialog.open)dialog.close()}
-function stats(){return '<div class="stats"><span class="pill" title="Total stars">'+icon('star')+starCount()+'</span><span class="pill" title="Coins">'+icon('coin')+state.coins+'</span></div>'}
+function stats(){return '<div class="stats"><span class="pill" title="Total stars">'+icon('star')+starCount()+'</span><button class="pill pillBtn" data-act="openStore" title="Open Store · '+state.coins+' coins" aria-label="Open Mindfinity Store, '+state.coins+' coins">'+icon('coin')+state.coins+'</button></div>'}
 function todayWorkout(){const k=dateKey();return state.workout?.[k]||{done:0,bonus:false}}
 function needsOnboarding(){
  const pl=state.player;
@@ -199,6 +182,23 @@ function captureOnboardingInputs(){
  const expEl=$('#experience');if(expEl&&expEl.value)state.player.pendingExp=expEl.value;
  const streakChk=$('#onboardStreakNotif');
  if(streakChk&&typeof streakChk.checked==='boolean'){state.settings.notifStreakSaver=streakChk.checked;if(streakChk.checked)state.settings.notifDaily=true}
+}
+function markFieldError(sel,msg){
+ const el=$(sel);
+ if(el){el.classList?.add('inputError');el.focus?.();}
+ toast(msg);
+ return false;
+}
+function validateOnboardingStep(step){
+ const pl=state.player||defaults.player;
+ if(step===0){
+  if((pl.name||'').trim().length<2)return markFieldError('#playerName','Please enter your name (at least 2 characters).');
+ }else if(step===1){
+  if(!(pl.profession||'').trim())return markFieldError('#playerProfession','Please select your profession / stage.');
+ }else if(step===2){
+  if(!(pl.pendingExp||'').trim())return markFieldError('#experience','Please select your skill level to calibrate.');
+ }
+ return true;
 }
 function completeOnboardingWizard(){
  captureOnboardingInputs();
@@ -229,7 +229,7 @@ function completeOnboardingWizard(){
    const step=Math.max(0,Math.min(3,onboardStep));
    const derived=ageFromDob(pl.dob);
    const startAt=pl.startAt==='category'?'category':'campaign';
-   const expSelVal=pl.pendingExp||'Beginner';
+   const expSelVal=pl.pendingExp||'';
    const ageObj=ageGroups.find(a=>a.id===pl.ageGroup)||ageGroups[2];
    let stepBody='';
    if(step===0){
@@ -247,7 +247,7 @@ function completeOnboardingWizard(){
     stepBody='<h2>Personalize your routine</h2><p>Select your background, favorite puzzle domain, and daily target.</p>'+profField+favField+goalRow;
    }else if(step===2){
     const startPathRow='<div class="onboardField"><span class="fieldLabel">Where to start</span><div class="seg twoCol">'+btn('startAt:campaign','Campaign Level 1','',startAt==='campaign'?'on':'')+btn('startAt:category','Focus Category','',startAt==='category'?'on':'')+'</div><small id="startSummary" class="fieldHint">'+(startAt==='category'?'Opens '+esc(categories[favIdx])+' tuned to '+esc(expSelVal)+' challenge.':'Starts at Level 1'+(expSelVal==='Beginner'?' with friendly beginner pacing.':' and adapts as you progress.'))+'</small></div>';
-    stepBody='<h2>Calibrate difficulty</h2><p>New solvers begin smoothly with guided hints; experienced players can raise the pace.</p><label class="onboardField"><span class="fieldLabel">Skill level</span><select id="experience" class="appSelect" aria-label="Puzzle experience">'+experienceOptions(expSelVal)+'</select></label>'+startPathRow;
+    stepBody='<h2>Calibrate difficulty</h2><p>New solvers begin smoothly with guided hints; experienced players can raise the pace.</p><label class="onboardField"><span class="fieldLabel">Skill level</span><select id="experience" class="appSelect" aria-label="Puzzle experience">'+experienceOptions(expSelVal,true)+'</select></label>'+startPathRow;
    }else{
     const summary='<div class="wizardSummary"><div class="kvRow"><span>Name</span><strong>'+esc(pl.name||'Explorer')+'</strong></div><div class="kvRow"><span>Age level</span><strong>'+esc(ageObj.label)+(derived!=null?' ('+derived+' yrs)':'')+'</strong></div>'+(pl.profession?'<div class="kvRow"><span>Profession</span><strong>'+esc(pl.profession)+'</strong></div>':'')+'<div class="kvRow"><span>Favorite category</span><strong>'+esc(categories[favIdx])+'</strong></div><div class="kvRow"><span>Starting path</span><strong>'+esc(expSelVal)+' · '+(startAt==='category'?'Focus Category':'Campaign Level 1')+'</strong></div></div>';
     const streakOpt='<label class="onboardCheck"><input id="onboardStreakNotif" type="checkbox" '+(state.settings.notifStreakSaver?'checked':'')+'><span><strong>Smart Streak Saver</strong><small>Evening alert before midnight if today’s puzzle isn’t done yet</small></span></label>';
@@ -308,20 +308,84 @@ function changeTour(delta){
 }
 window.addEventListener('resize',()=>positionTour());
 window.addEventListener('scroll',()=>positionTour(),{passive:true});
-function map(){screen('worlds');const done=completeIn(world);const wStars=Object.entries(state.stars).filter(([i])=>Math.floor((i-1)/100)===world).reduce((s,[,v])=>s+v,0);const curW=Math.floor((unlocked()-1)/100);const worldMechs=mechanics[world];if(mapFilter>=worldMechs.length)mapFilter=-1;const ids=Array.from({length:100},(_,i)=>world*100+i+1).filter(id=>mapFilter<0||levelPlan(id).mechanic===mapFilter);
- const worldCards=worlds.map((name,i)=>{
-  const cDone=completeIn(i);
-  return '<button class="worldTab '+(i===world?'on':'')+'" style="--tint:'+tints[i]+'" title="'+esc(name)+'" aria-label="World '+(i+1)+': '+esc(name)+'" data-act="world:'+i+'"><div class="wtTop"><span class="wtIcon">'+icon(worldIcons[i])+'</span><span class="wtNum">W'+(i+1)+'</span></div><strong class="wtName">'+esc(name)+'</strong><small class="wtMeta">'+(cDone===100?'Mastered ★':cDone+' / 100')+'</small></button>';
- }).join('');
- main.innerHTML='<div class="levelPanel"><div class="sectionHead"><div><h1 class="pageTitle">Worlds</h1><small class="meta">'+total()+' / 1,200 levels · ★ '+starCount()+' / 3,600</small></div>'+(curW!==world?btn('world:'+curW,'Current ('+(curW+1)+')','flag'):'')+'</div><div class="worldList" role="tablist" aria-label="Select world">'+worldCards+'</div><div class="worldHead" style="--tint:'+tints[world]+'"><div class="spread"><span class="badge">'+icon(worldIcons[world])+'World '+(world+1)+' of 12</span><small>'+done+' / 100 · ★ '+wStars+' / 300</small></div><h2>'+worlds[world]+'</h2><div class="spread"><p class="worldCat">'+categories[world]+'</p>'+(mapFilter>=0?btn('practiceMech:'+world+':'+mapFilter,'Practice '+esc(worldMechs[mapFilter]),'play','secondary worldPractBtn'):'')+'</div><div class="progress"><i style="width:'+done+'%"></i></div></div><div class="filterBar" aria-label="Filter levels by mechanic">'+btn('filter:-1','All (100)','',mapFilter<0?'on':'')+worldMechs.map((m,k)=>btn('filter:'+k,esc(m),'',mapFilter===k?'on':'')).join('')+'</div><div class="levels">'+ids.map(id=>{const mName=worldMechs[levelPlan(id).mechanic],locked=id>unlocked();return '<button data-act="level:'+id+'" '+(locked?'disabled':'')+' class="'+(id===unlocked()?'current':locked?'lockedCell':'')+'" title="Level '+id+' · '+esc(mName)+'" aria-label="Level '+id+', '+esc(mName)+(locked?', locked':'')+'"><span class="lvlNum">'+id+'</span>'+(state.stars[id]?'<small class="lvlStars">'+'★'.repeat(state.stars[id])+'</small>':locked?'<small class="lvlLock">'+icon('lock')+'</small>':'')+'</button>'}).join('')+'</div></div>'}
+const levelsPerPage=20;
+let levelPage=0;
+
+function openWorld(index, focusLevel=unlocked()){
+ world=index;
+ mapFilter=-1;
+ const local=focusLevel-world*100-1;
+ levelPage=local>=0 && local<100?Math.floor(local/levelsPerPage):0;
+ map();
+}
+
+function levelTile(id,next){
+ const plan=levelPlan(id),name=mechanics[plan.world][plan.mechanic];
+ const stars=state.stars[id]||0,locked=id>next,current=id===next&&!stars;
+ const status=locked?'locked':current?'next level':stars+(stars===1?' star':' stars');
+ const marker=locked?icon('lock'):current?icon('play'):'★'.repeat(stars);
+ return `<button data-act="level:${id}" class="${locked?'lockedCell':current?'current':'completedCell'}" ${locked?'disabled':''} ${current?'aria-current="step"':''} aria-label="Level ${id}, ${esc(name)}, ${status}" title="${esc(name)}"><span class="lvlNum">${id}</span><small class="${stars?'lvlStars':'levelMarker'}">${marker}</small></button>`;
+}
+
+function map(){
+ if(page!=='worlds')screen('worlds');
+ else if(dialog.open)dialog.close();
+ const next=unlocked(),nextPlan=levelPlan(next),done=completeIn(world);
+ const worldMechs=mechanics[world];
+ const ids=Array.from({length:100},(_,i)=>world*100+i+1).filter(id=>mapFilter<0||levelPlan(id).mechanic===mapFilter);
+ const start=levelPage*levelsPerPage,visible=ids.slice(start,start+levelsPerPage);
+ const filtered=mapFilter>=0;
+ const range=filtered?`Matches ${start+1}–${start+visible.length} of ${ids.length}`:`Levels ${visible[0]}–${visible.at(-1)}`;
+ const worldOptions=worlds.map((name,i)=>`<option value="${i}" ${i===world?'selected':''}>${i+1}. ${esc(name)}${i>nextPlan.world?' (locked)':''}</option>`).join('');
+ const filterOptions=worldMechs.map((name,i)=>`<option value="${i}" ${i===mapFilter?'selected':''}>${esc(name)}</option>`).join('');
+ const playLabel=(state.stars[next]?'Replay':'Play')+' Level '+next+' · '+mechanics[nextPlan.world][nextPlan.mechanic];
+ main.innerHTML=`<section class="levelPanel levelMap">
+   <div class="worldHead mapSummary" style="--tint:${tints[world]}">
+     <div class="spread"><span class="mapWorldIndex">${icon(worldIcons[world])} World ${world+1} of ${worlds.length}</span>
+     <label class="worldPicker">Change world<select id="mapWorld" aria-label="Change world">${worldOptions}</select></label></div>
+     <h1 class="pageTitle">${esc(worlds[world])}</h1>
+     <div class="mapProgress"><progress value="${done}" max="100" aria-label="World completion"></progress><span>${done} of 100 complete</span></div>
+     ${world>nextPlan.world?`<p class="mapLock">${icon('lock')} Complete Level ${world*100} to unlock this world.</p>`:''}
+     ${btn('level:'+next,esc(playLabel),'play','primary mapPlay')}
+   </div>
+   <label class="mapFilter">Puzzle type<select id="mapMechanic"><option value="-1">All puzzles</option>${filterOptions}</select></label>
+   <div class="mapPaging"><h2 aria-live="polite">${range}</h2><div>
+     <button class="iconBtn" data-act="mapPrev" aria-label="Previous levels" ${start===0?'disabled':''}>${icon('back')}</button>
+     <button class="iconBtn" data-act="mapNext" aria-label="Next levels" ${start+visible.length>=ids.length?'disabled':''}>${icon('right')}</button>
+   </div></div>
+   <div class="levels">${visible.map(id=>levelTile(id,next)).join('')}</div>
+   ${filtered?btn('practiceMech:'+world+':'+mapFilter,'Practice '+esc(worldMechs[mapFilter]),'play','secondary mapPractice'):''}
+ </section>`;
+}
+
+document.addEventListener('change',event=>{
+ if(event.target.id==='mapWorld'){
+  openWorld(Number(event.target.value));
+  $('#mapWorld').focus();
+ }else if(event.target.id==='mapMechanic'){
+  mapFilter=Number(event.target.value);
+  const local=unlocked()-world*100-1;
+  levelPage=mapFilter<0 && local>=0 && local<100?Math.floor(local/levelsPerPage):0;
+  map();
+  $('#mapMechanic').focus();
+ }
+});
 function streakPanel(){
  const {current,best,today,week}=playStreak();
- const cells=week.map(({key,played},i)=>{
+ const shields=Math.max(0,Math.floor(Number(state.streakShields)||0));
+ const rec=current===0?canRecoverStreak(state.playedDays,state.shieldedDays,dateKey()):{canRecover:false};
+ const recoverBtn=rec.canRecover?btn('recoverStreakAd','Recover Streak · Watch Ad','play','primary shieldBuyBtn'):'';
+ const cells=week.map(({key,played,shielded},i)=>{
    const date=new Date(key+'T12:00:00Z');
    const label=i===6?'Today':date.toLocaleDateString('en',{weekday:'short',timeZone:'UTC'});
-   return '<li aria-label="'+key+(played?', completed':', no completion')+'"><span>'+label+'</span><b class="'+(played?'hit':'')+'">'+(played?icon('check'):date.getUTCDate())+'</b></li>';
+   const cls=played?'hit':shielded?'shieldHit':'';
+   const mark=played?icon('check'):shielded?icon('shield'):date.getUTCDate();
+   return '<li aria-label="'+key+(played?', completed':shielded?', protected by Streak Shield':', no completion')+'"><span>'+label+'</span><b class="'+cls+'">'+mark+'</b></li>';
  }).join('');
- return '<section class="streakStrip" aria-label="Daily play streak"><div><h2>'+current+'-day streak</h2><p>'+(today?'Today’s streak goal is complete. Return tomorrow to extend it.':'Solve one puzzle in any mode today to '+(current?'extend':'start')+' your streak.')+'</p><small>Personal best · '+best+' days</small></div><ul>'+cells+'</ul></section>';
+ const shieldBtn=shields>=MAX_SHIELDS
+   ?'<span class="shieldBadge full">'+icon('shield')+' '+shields+'/'+MAX_SHIELDS+' Shields Max</span>'
+   :'<button class="secondary shieldBuyBtn" data-act="buyShield">'+icon('shield')+' Buy Shield ('+SHIELD_COST+' '+icon('coin')+')</button>';
+ return '<section class="streakStrip" aria-label="Daily play streak"><div class="streakCopy"><h2>'+current+'-day streak</h2><p>'+(today?'Today’s streak goal is complete. Return tomorrow to extend it.':'Solve one puzzle in any mode today to '+(current?'extend':'start')+' your streak.')+'</p><div class="streakMetaRow"><small>Personal best · '+best+' days</small><span class="shieldBadge">'+icon('shield')+' '+shields+'/'+MAX_SHIELDS+' Shields</span>'+shieldBtn+recoverBtn+'</div></div><ul>'+cells+'</ul></section>';
 }
 function formatDuration(sec){if(!sec)return '0m';const h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=sec%60;return h?h+'h '+m+'m':m?m+'m '+s+'s':s+'s'}
 function statsDashboard(){
@@ -404,22 +468,22 @@ function setupScreen(){screen('setup');const daily=mode==='daily',pr=mode==='pra
  const reviewStrip=prMistakes.length?'<div class="reviewStrip"><small>Quick review · recent tricky puzzles</small><div class="mistakeChips">'+prMistakes.map(m=>'<button class="mistakeChip" data-act="reviewMistake:'+m.world+':'+m.mechanic+'">'+icon('bulb')+esc(mechanics[m.world][m.mechanic])+'</button>').join('')+'</div></div>':'';
  main.innerHTML='<div class="setup">'+(daily?'<h1 class="pageTitle">Daily Challenge</h1><p class="lead">One curated puzzle each day to strengthen your streak.</p>':modeHead)+reviewStrip+'<div class="panel '+(daily?'dailyHero':'setupPanel')+'"'+(daily?' style="--tint:'+tints[d.w]+'"':'')+'>'+(daily?'<div class="spread"><span class="badge">'+icon('calendar')+d.date+'</span><span class="streakPill">'+icon('stars')+streak()+'-day streak</span></div><div class="dailyFeature"><span class="worldIcon">'+icon(worldIcons[d.w])+'</span><div class="grow"><h2>'+mechanics[d.w][d.k]+'</h2><p class="dailyMeta">'+categories[d.w]+' · '+diffLabel+' · +25 coins</p></div></div>':'<label class="field">Category<select id="category">'+(!pr?'<option value="-1" '+(setup.world===-1?'selected':'')+'>Mixed puzzles</option>':'')+categories.map((n,i)=>'<option value="'+i+'" '+(i===setup.world?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+(pr?'<label class="field">Puzzle mechanic<select id="mechanic">'+mechanics[setup.world].map((n,i)=>'<option value="'+i+'" '+(i===setup.mechanic?'selected':'')+'>'+n+'</option>').join('')+'</select></label>':'')+'<div class="field">Difficulty<div class="seg threeCol">'+['Beginner','Intermediate','Advanced'].map((n,i)=>btn('difficulty:'+(i+1),n,'',setup.difficulty===i+1?'on':'')).join('')+'</div></div><div class="field">'+(pr?'Learning style':'Session')+'<div class="seg twoCol">'+(pr?btn('guided:1','Guided practice','',setup.guided?'on':'')+btn('guided:0','Independent','',!setup.guided?'on':''):btn('timed:0','Relaxed','',!setup.timed?'on':'')+btn('timed:1','Timed','',setup.timed?'on':''))+'</div></div>')+btn('begin',daily?(state.days[d.date]?'Replay today’s challenge':'Play today’s challenge'):pr?'Start practice':'Start endless','play','primary')+(returnGame?btn('returnGame','Resume adventure','flag'):'')+'</div>'+(daily?dailyCalendar()+'<h2>Challenge history</h2><div class="history">'+(Object.keys(state.days).length?Object.keys(state.days).sort().reverse().map(k=>'<span class="tag">'+icon('check')+k+'</span>').join(''):'<p class="muted">Your completed daily challenges will appear here.</p>')+'</div>':'')+'</div>'}
 
-import {pathStep,solvePath,complexHint,complexStep,slideHint,tangramView,tangramCanPlace} from './late.js';
+import {pathStep,tangramView,tangramCanPlace} from './late.js';
 function modal(title,body,actions){if(dialog.open)dialog.close();dialog.innerHTML='<h2 id="dialogTitle">'+title+'</h2>'+body+'<div class="actions">'+actions+'</div>';dialog.showModal()}
 function introExample(){
  return '<p>Find the missing number. In this example each step adds 2.</p><div class="miniSequence" aria-label="Example sequence: 2, missing number, 6"><b>2</b><b class="missing">?</b><b>6</b></div><p>Tap the number that fits the question mark.</p><div class="actions">'+[3,4,5].map(n=>btn('example:'+n,String(n),'','choice')).join('')+'</div><p id="demoFeedback" role="status"></p>';
 }
 function openExpert(seed=randomSeed()){
  mode='endless';setup.timed=false;
- startGame(mode,{world:0,mechanic:'expert',difficulty:3,seed,puzzle:expertCrossSums(seed)});
+ startGame(mode,{world:0,mechanic:'expert',difficulty:3,seed,puzzle:fresh(0,'expert',3,seed)});
 }
-const supportsNotes=p=>p.kind==='fill'&&!!(p.gridRule||p.binaryRule||p.rule==='crossSums');
-function newBoard(p){return {tiles:[...p.tiles],route:p.kind==='path'?[p.tiles.indexOf('S')]:[],filled:[],notes:{},matched:[],open:[],selected:-1,moves:0}}
-function startGame(m,entry,resume=false){mode=m;game={mode:m,...entry,board:newBoard(entry.puzzle),history:[],notesMode:false,hintStage:0,hints:0,errors:0,hint:'',mark:-1,flash:-1,busy:false,timed:m==='endless'&&setup.timed&&!state.settings.relaxedMode,elapsed:0,start:Date.now(),paused:false,finished:false,guided:m==='practice'&&setup.guided};
- resume=resume&&!!state.settings.autoSave&&state.session?.id===entry.id;if(resume){const snap=state.session;Object.assign(game,{board:{notes:{},...snap.board},history:snap.history||[],hints:snap.hints,hintStage:snap.hintStage||0,errors:snap.errors,elapsed:snap.elapsed});game.board.open=[]}
+function startGame(m,entry,resume=false){
+ mode=m;
+ const res=createGameSession(m,entry,{setup,state,resume});
+ game=res.game;resume=res.resumed;
  if(main.dataset)main.dataset.gameSig='';
  screen('game');renderGame();const tutorialKey=entry.puzzle.rule==='crossSums'?'expert-cross-sums':entry.world+'/'+entry.mechanic;
- if((game.guided||(state.settings.tutorial&&!state.seen[tutorialKey]))&&!resume){pauseClock();state.seen[tutorialKey]=true;save();modal('How to play',entry.id===1?introExample():'<div class="modalBody"><div class="modalChip">'+icon(worldIcons[entry.world])+esc(entry.puzzle.title)+'</div><p class="modalLead">'+esc(entry.puzzle.objective)+'</p><p class="modalTip">'+esc(ruleText(game)[1])+'</p></div>',btn('tutorialStart',game.guided?'Show first step':'Play puzzle','play','primary')+btn('resume','Skip'))}
+ if((game.guided||(state.settings.tutorial&&!state.seen[tutorialKey]))&&!resume){pauseClock();state.seen[tutorialKey]=true;save();modal('How to play',entry.id===1?introExample():'<div class="modalBody"><div class="modalChip">'+icon(worldIcons[entry.world])+esc(entry.puzzle.title)+'</div><p class="modalLead">'+esc(entry.puzzle.objective)+'</p>'+(entry.puzzle.kind==='sequence'?'':'<p class="modalTip">'+esc(ruleText(game)[1])+'</p>')+'</div>',(game.guided||entry.id===1?btn('tutorialStart',game.guided?'Show first step':'Play puzzle','play','primary')+btn('resume','Skip'):btn('resume','Play puzzle','play','primary')))}
  else activateBoard();
 }
 async function level(id,resume=false){const origin=page;if(!campaign.length)await campaignReady;if(page!==origin)return;if(!campaign.length){toast('Campaign data is unavailable. Reconnect once and refresh to cache the levels.');return}if(id>unlocked()||id<1||id>1200)return;state.last=id;save();startGame('adventure',campaign[id-1],resume)}
@@ -436,53 +500,39 @@ function adaptiveDifficultyFor(w,k,baseD){
  return baseD;
 }
 function begin(){let w,k,d,seed,date;if(mode==='daily'){const plan=dailyPlan();({w,k,d,date}=plan);seed=hash(date)}else{seed=randomSeed();w=setup.world<0?seed%12:setup.world;k=mode==='practice'?setup.mechanic:hash(seed+'type')%mechanics[w].length;d=adaptiveDifficultyFor(w,k,setup.difficulty)}
- try{const advancedLineup=mode!=='daily'&&w===3&&d===3&&[1,5,6].includes(k);const puzzle=advancedLineup?expertLineup(seed,mechanics[w][k]):fresh(w,k,d,seed,campaign);startGame(mode,{world:w,mechanic:k,difficulty:d,puzzle,date})}catch{toast('This puzzle could not be loaded. Please try another mechanic.')}}
-function elapsed(){return game.elapsed+(game.paused||game.finished?0:Date.now()-game.start)}
-function persist(){if(!state.settings.autoSave)return;if(game?.mode==='adventure'&&!game.finished){const {id,board,history,hints,errors}=game;state.session={id,board:structuredClone(board),history:history.slice(-80),hints,hintStage:game.hintStage,errors,elapsed:elapsed()};save()}}
+ try{const puzzle=fresh(w,k,d,seed,campaign,{allowExpert:mode!=='daily'});startGame(mode,{world:w,mechanic:k,difficulty:d,puzzle,date})}catch{toast('This puzzle could not be loaded. Please try another mechanic.')}}
+function elapsed(){return computeElapsed(game)}
+function persist(){if(!state.settings.autoSave)return;if(game?.mode==='adventure'&&!game.finished){state.session=buildSessionSnapshot(game);save()}}
 function pauseClock(){if(!game||game.paused||game.finished)return;game.elapsed=elapsed();game.paused=true;flashes++;game.flash=-1;game.busy=false;game.board.open=[];syncWakeLock();persist()}
 function resumeClock(){if(game?.paused){game.paused=false;game.start=Date.now();syncWakeLock()}}
 function activateBoard(){if(game?.puzzle.kind==='memory'&&!game.board.route.length)demonstrate();else renderGame()}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function demonstrate(){const local=++flashes,g=game;if(!g||g.paused)return;g.busy=true;g.hint='Watch the highlighted tiles.';renderGame();await wait(450);for(const i of g.puzzle.answer.slice(g.board.route.length)){if(local!==flashes||page!=='game')return;g.flash=i;renderGame();await wait(620);if(local!==flashes)return;g.flash=-1;renderGame();await wait(180)}if(local!==flashes)return;g.hint=g.board.route.length?'Continue from step '+(g.board.route.length+1)+'.':'Your turn. Repeat the sequence.';g.busy=false;renderGame()}
-function nextHole(p,b){return p.answer.findIndex((_,i)=>b.filled[i]==null)}
-function nextIndex(){const g=game,p=g.puzzle,b=g.board;
- if(p.kind==='fill')return p.tiles.map((t,i)=>t===null?i:-1).filter(i=>i>=0)[b.selected>=0?b.selected:nextHole(p,b)];
- if(p.kind==='sequence'||p.kind==='memory')return p.answer[b.route.length];
- if(p.kind==='path'){const route=solvePath(p,b.route);const landing=route?.[b.route.length];return landing==null?undefined:p.tiles.findIndex((_,i)=>pathStep(p,b.route,i)?.at(-1)===landing)}
- if(p.kind==='pairs'){if(b.open.length)return p.tiles.findIndex((v,i)=>v===p.tiles[b.open[0]]&&i!==b.open[0]);return p.tiles.findIndex((v,i)=>!b.matched.includes(i))}
- if(p.kind==='slide'){return slideHint(p,b.tiles)}
- if(p.kind==='manipulate')return complexHint(p,{cells:b.tiles,selected:b.selected});return b.tiles.findIndex((v,i)=>v!==p.answer[i])}
 function hint(free=false){
  const g=game;
  if(!g||g.busy||g.paused||g.finished)return;
- const p=g.puzzle,b=g.board;
- const stage=free?3:Math.min(3,(g.hintStage||0)+1);
- const index=stage>1||p.kind==='fill'||!state.settings.smartHints?nextIndex():undefined;
- const valid=Number.isInteger(index)&&index>=0;
- if(stage>1&&!valid){
-   g.mark=-1;g.hint='Try Undo or Restart to return to a position with a suggested step.';
-   renderGame();return;
+ const res=computeHint(g,state,free);
+ if(!res.valid){
+  if(res.needAd){promptHintRefill();return;}
+  renderGame();return;
  }
- if(!free){
-   if(g.hints>=3&&g.mode!=='practice'&&state.coins>0)state.coins--;
-   g.hints++;g.hintStage=stage;
- }
- if(!state.settings.smartHints&&!free){
-  g.mark=valid?index:-1;
-  g.hint='Smart hints are off — look at the highlighted tile.';
- }else{
-  g.mark=stage>1?index:-1;
-  g.hint=boardClue(p,b,index);
-  if(stage===2)g.hint+=' Look at the highlighted tile.';
-  if(stage===3){
-    if(p.kind==='fill')g.hint+=' Place '+p.answer[b.selected>=0?b.selected:nextHole(p,b)]+' here.';
-    else if(p.kind==='swap')g.hint='Move '+p.answer[index]+' to position '+(index+1)+'. Select the matching tile and its destination.';
-    else if(p.kind==='rotate')g.hint='Turn the highlighted tile clockwise until it matches the target.';
-    else g.hint='Select position '+(index+1)+' next. '+p.clue;
-  }
- }
- if(g.mode!=='adventure'&&!free)save();
+ if(res.changedState)save();
  persist();renderGame();
+}
+function promptHintRefill(){
+ pauseClock();
+ modal('Out of Free Hints','<p>You have used your 3 free hints. Watch a short ad to unlock <b>+'+HINT_AD_REWARD+' more hints</b> and keep solving.</p>',btn('watchHintAd','Watch Ad (+'+HINT_AD_REWARD+' Hints)','play','primary')+btn('openStore','Hint & Ad-Free Packs','coin')+btn('resume','Back to puzzle','back'));
+}
+function openStore(){
+ const packsHtml=STORE_PACKS.map(p=>{
+  const owned=p.id==='remove_ads'&&state.adsRemoved;
+  return '<div class="storePack">'
+   +'<div class="spInfo"><div class="spHead"><strong>'+esc(p.title)+'</strong>'+(p.badge?'<span class="spBadge">'+esc(p.badge)+'</span>':'')+'</div><p>'+esc(p.desc)+'</p></div>'
+   +(owned?'<span class="spOwned">Owned</span>':'<button class="primary spBuy" data-act="buyPack:'+p.id+'">'+esc(p.price)+'</button>')
+   +'</div>';
+ }).join('');
+ const statusPill='<div class="storeBal"><span>'+icon('coin')+' '+state.coins+' Coins</span><span>'+icon('bulb')+' '+(state.hintBalance??3)+' Hints</span><span>'+icon('shield')+' '+(state.streakShields||0)+' Shields</span></div>';
+ modal('Mindfinity Store',statusPill+'<div class="storeGrid">'+packsHtml+'</div><p class="storeNote">Test/Preview mode active until Google Play Billing is connected.</p>',btn('resume','Close','back'));
 }
 const swatches={Mint:'#a0dfbb',Lilac:'#bc9cdb',Coral:'#f48270',Gold:'#efc440',Azure:'#579fe4',Rose:'#e788b0',Lime:'#b1d851',Peach:'#ffbf99',Teal:'#47a6a1',Amber:'#e99a28'};
 function pigment(value){return 'ink'+(hash(value)%8)}
@@ -521,6 +571,9 @@ function renderGame(){const g=game;if(!g||page!=='game')return;const p=g.puzzle,
  const activeHole=p.kind==='fill'?(b.selected>=0?b.selected:nextHole(p,b)):-1;
  const holePositions=p.kind==='fill'?p.tiles.map((t,idx)=>t===null?idx:-1).filter(idx=>idx>=0):[];
  const activeTile=activeHole>=0?holePositions[activeHole]:-1;
+ const jump=equalJumpExample(p);
+ const showJump=jump && g.hint===jump.clue;
+ const blankProgress=activeHole>=0?'Blank '+(activeHole+1)+' of '+holePositions.length:'';
  const counts=new Map();
  if(p.kind==='fill'&&(p.gridRule||p.rule==='crossSums')){let k=0;for(const v of p.tiles){const val=v===null?b.filled[k++]:v;if(val!=null)counts.set(val,(counts.get(val)||0)+1)}}
  const tilesData=b.tiles.map((v,i)=>{let label=v,cl='',notesHtml='';if(p.kind==='fill'){if(v===null){const noteList=b.notes?.[missing];if(b.filled[missing]!=null){label=b.filled[missing];cl='done'}else{label=noteList?.length?noteList.join(','):'?';if(noteList?.length){cl='hasNotes';notesHtml='<span class="notesGrid" aria-hidden="true">'+noteList.map(n=>'<i>'+esc(n)+'</i>').join('')+'</span>'}cl+=(cl?' ':'')+(missing===activeHole?'active':'empty')}missing++}else cl='given'}
@@ -530,6 +583,8 @@ function renderGame(){const g=game;if(!g||page!=='game')return;const p=g.puzzle,
  else if(p.kind==='slide'&&v===''){cl='empty';label=''}
  else if(b.route.includes(i))cl='done';
  if(p.kind!=='fill'&&b.selected===i)cl+=' active';if(g.flash===i)cl+=' flash';if(g.mark===i)cl+=' mark';
+ if(showJump && (i===jump.start || i===jump.end))cl+=' jumpEndpoint';
+ if(showJump && i>=jump.start && i<jump.end)cl+=' jumpFrom';
  if(p.rule==='escape'&&i===2*p.columns+p.columns-1)cl+=' escapeGoal';
  if(p.gridRule?.relations?.some(r=>r.a===i||r.b===i))cl+=' hasRel';
  if(activeTile>=0&&i!==activeTile&&(p.gridRule||p.binaryRule||p.rule==='crossSums')){
@@ -541,16 +596,19 @@ function renderGame(){const g=game;if(!g||page!=='game')return;const p=g.puzzle,
  return {cl:cl.trim(),sub,aria:'Position '+(i+1)+', '+(label||'empty'),disabled:(p.kind==='fill'&&v!==null)||g.busy,face:notesHtml||tileFace(p,b,i,label)}});
  const cap=p.gridRule?p.gridRule.size:p.rule==='crossSums'?1:0;
  const choiceCls='actions choiceGrid'+(p.choices.length>=7?' compactChoices':'');
- const choice=p.kind==='fill'?'<p class="answerPrompt">'+(g.notesMode?'Notes mode · tap candidates':g.id===1?'Tap the missing number.':(p.source?.world===0&&[3,5].includes(p.source.mechanic)&&activeTile>=0?'Find '+p.tiles[activeTile-2]+(p.source.mechanic===5?' × ':' + ')+p.tiles[activeTile-1]+' = ?':'Tap an answer for the highlighted square'))+' <span class="stepPill">'+(b.filled.filter(v=>v!=null).length+1)+' / '+p.answer.length+'</span></p><div class="'+choiceCls+'">'+p.choices.map((v,i)=>btn('choice:'+i,esc(v),'','choice'+(cap&&counts.get(v)>=cap?' usedChoice':'')+(g.notesMode?' noteChoice':''))).join('')+'</div>':(p.kind==='memory'&&!g.busy?'<p class="answerPrompt">Tap step <span class="stepPill">'+(b.route.length+1)+' / '+p.answer.length+'</span></p>':'');
+ const choice=p.kind==='fill'?'<p class="answerPrompt">'+(g.notesMode?'Notes mode · tap candidates':g.id===1?'Tap the missing number.':(p.source?.world===0&&[3,5].includes(p.source.mechanic)&&activeTile>=0?'Find '+p.tiles[activeTile-2]+(p.source.mechanic===5?' × ':' + ')+p.tiles[activeTile-1]+' = ?':'Choose an answer'))+'</p><div class="'+choiceCls+'">'+p.choices.map((v,i)=>btn('choice:'+i,esc(v),'','choice'+(cap&&counts.get(v)>=cap?' usedChoice':'')+(g.notesMode?' noteChoice':''))).join('')+'</div>':(p.kind==='memory'&&!g.busy?'<p class="answerPrompt">Tap step <span class="stepPill">'+(b.route.length+1)+' / '+p.answer.length+'</span></p>':'');
  const bestBadge=g.mode==='adventure'&&state.stars[g.id]?'★'.repeat(state.stars[g.id])+' · ':'';
  const movesText=bestBadge+b.moves+(b.moves===1?' move':' moves')+(p.limit?' · '+Math.max(0,p.limit-(b.route.length-1))+' left':'');
- const dockInner='<div class="feedbackSlot" role="status">'+(g.hint?'<div class="hintBox">'+esc(g.hint)+'</div>':'')+'</div>'+choice+'<div class="boardTools">'+(supportsNotes(p)?btn('notes',g.notesMode?'Notes · On':'Notes','grid',g.notesMode?'secondary on':'secondary'):'')+btn('hint','Hint'+(g.mode!=='practice'&&g.hints>=3&&state.coins?' · 1':''),'bulb')+(g.mode==='practice'&&p.kind==='memory'?btn('watch','Watch','play'):'')+btn('undo','Undo','undo')+btn('restart','Reset','restart')+(g.mode==='practice'?btn('explain','Answer','book'):g.mode==='adventure'?btn('learn','Practice','book'):'')+'</div>';
+ const hintsLeft=state.hintBalance==null?3:Math.max(0,Math.floor(Number(state.hintBalance)||0));
+ const hintLabel=g.mode==='practice'?'Hint':hintsLeft>0?'Hint ('+hintsLeft+')':'Hint · Ad';
+ const dockInner='<div class="feedbackSlot" role="status">'+(g.hint?'<div class="hintBox">'+esc(g.hint)+'</div>':'')+'</div>'+choice+'<div class="boardTools">'+(supportsNotes(p)?btn('notes',g.notesMode?'Notes · On':'Notes','grid',g.notesMode?'secondary on':'secondary'):'')+btn('hint',hintLabel,'bulb')+(g.mode==='practice'&&p.kind==='memory'?btn('watch','Watch','play'):'')+btn('undo','Undo','undo')+btn('restart','Reset','restart')+(g.mode==='practice'?btn('explain','Answer','book'):g.mode==='adventure'?btn('learn','Practice','book'):'')+'</div>';
  const sig=g.mode+':'+(g.id||0)+':'+p.title+':'+p.tiles.length+':'+(p.rule||'');
  const boardTiles=g.renderedTiles && typeof main.querySelectorAll==='function'&&p.rule!=='tangram'&&main.dataset?.gameSig===sig?main.querySelectorAll('.puzzleBoard .tile'):null;
  const cls='panel boardPanel'+(wrongFlash?' wrongFlash':'');
  if(boardTiles&&boardTiles.length===tilesData.length){
   main.querySelector('.boardPanel')?.classList?.toggle('wrongFlash',!!wrongFlash);
   const mp=main.querySelector('.movesPill');if(mp)mp.textContent=movesText;
+  const progress=main.querySelector('.blankProgress');if(progress)progress.textContent=blankProgress;
   for(let i=0;i<tilesData.length;i++){
    const d=tilesData[i],el=boardTiles[i],cls='tile'+(d.cl?' '+d.cl:'');
    if(el.className!==cls)el.className=cls;
@@ -563,15 +621,15 @@ function renderGame(){const g=game;if(!g||page!=='game')return;const p=g.puzzle,
   if(previousFocus&&!drawing)main.querySelector('[data-act="'+previousFocus+'"]')?.focus({preventScroll:true});
   return;
  }
- const tileHTML=tilesData.map((d,i)=>'<button class="tile'+(d.cl?' '+d.cl:'')+'" data-act="tile:'+i+'" '+d.sub+' aria-label="'+esc(d.aria)+'" '+(d.disabled?'disabled':'')+'>'+d.face+'</button>').join('');
+ const tileHTML=tilesData.map((d,i)=>'<button class="tile'+(d.cl?' '+d.cl:'')+'" data-act="tile:'+i+'" '+d.sub+' aria-label="'+esc(d.aria)+'" '+(d.disabled?'disabled':'')+'>'+d.face+'</button>'+(jump && i<p.tiles.length-1?'<span class="jumpArrow" aria-hidden="true">&rarr;</span>':'')).join('');
  const target=['swap','slide','rotate'].includes(p.kind)?'<div class="target">Target layout<br><b>'+Array.from({length:Math.ceil(p.answer.length/p.columns)},(_,r)=>p.answer.slice(r*p.columns,(r+1)*p.columns).map(x=>p.kind==='rotate'?(p.glyphs||['↑','→','↓','←'])[+x]:esc(x||'□')).join(' · ')).join('<br>')+'</b></div>':'';
  const diagrams=p.shapes?'<div class="shapeGuide">'+p.shapes.map(sh=>{const xs=sh.offsets.map(v=>v[0]),ys=sh.offsets.map(v=>v[1]),min=Math.min(...xs),max=Math.max(...xs);return '<span><b>'+esc(sh.id)+'</b><svg viewBox="0 0 '+(max-min+1)+' '+(Math.max(...ys)+1)+'" height="32" width="38" aria-label="Piece '+esc(sh.id)+'">'+sh.offsets.map(([x,y])=>'<rect x="'+(x-min+.03)+'" y="'+(y+.03)+'" width=".94" height=".94" rx=".12" fill="'+(!x&&!y?'#573191':'#b99ddc')+'"/>').join('')+'</svg></span>'}).join('')+'</div>':'';
  const words=p.tiles.some(v=>typeof v==='string'&&/[A-Za-z]{3}/.test(v));
  const partial=(p.tiles.length%p.columns!==0)&&!p.gridRule&&!p.binaryRule&&!['mirror','cipher','halfTurn','crossSums','fit','tangram','escape'].includes(p.rule)&&!['path','slide','rotate','swap'].includes(p.kind);
- const layoutClasses=[words?'wordBoard':'',words&&['sequence','pairs'].includes(p.kind)?'flexWordBoard':'',partial?'flowBoard':'',p.columns>7?'denseBoard':'',p.kind==='path'||['stroke','pairsPath'].includes(p.rule)?'drawBoard':'',['water','stackSort'].includes(p.rule)?'tokenBoard':''].filter(Boolean).join(' ');
+ const layoutClasses=[jump?'jumpBoard':'',words?'wordBoard':'',words&&['sequence','pairs'].includes(p.kind)?'flexWordBoard':'',partial?'flowBoard':'',p.columns>7?'denseBoard':'',p.kind==='path'||['stroke','pairsPath'].includes(p.rule)?'drawBoard':'',['water','stackSort'].includes(p.rule)?'tokenBoard':''].filter(Boolean).join(' ');
  const boardView=p.rule==='tangram'?tangramBoard(p,b,g.mark):'<div class="boardViewport"><div class="puzzleBoard '+layoutClasses+'" role="group" aria-label="Puzzle tiles" style="--cols:'+p.columns+'">'+tileHTML+'</div></div>';
  const clues=p.clues?'<ul class="logicClues">'+p.clues.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ul>':'';
- main.innerHTML='<div class="gamePanel"><div class="panel boardPanel'+(wrongFlash?' wrongFlash':'')+'"><div class="hud"><span class="badge">'+icon(worldIcons[g.world])+(g.id?'Level '+g.id:g.mode==='workout'?'Workout '+(g.workoutStep+1)+'/3':modeName(g.mode))+'</span><span class="movesPill">'+movesText+'</span></div><div class="boardStage"><h1 class="pageTitle">'+esc(p.title)+'</h1><p class="lead">'+esc(p.title==='Arithmetic Logic'?'Multiply the first two numbers in each row to fill its last square.':p.objective)+'</p>'+clues+target+diagrams+boardView+'</div></div><div class="gameDock">'+dockInner+'</div></div>';
+ main.innerHTML='<div class="gamePanel"><div class="panel boardPanel'+(wrongFlash?' wrongFlash':'')+'"><div class="hud"><h1 class="pageTitle">'+esc(p.title)+'</h1><span class="movesPill">'+movesText+'</span></div><p class="lead">'+esc(p.title==='Arithmetic Logic'?'Multiply the first two numbers in each row to fill its last square.':jump?'Fill the blanks. Each jump is the same size.':p.objective)+'</p><div class="boardStage">'+clues+target+diagrams+(blankProgress?'<span class="stepPill blankProgress">'+blankProgress+'</span>':'')+boardView+'</div></div><div class="gameDock">'+dockInner+'</div></div>';
  g.renderedTiles=tilesData;g.renderedDock=dockInner;
  if(main.dataset)main.dataset.gameSig=sig;
  if(previousFocus&&!drawing)main.querySelector?.('[data-act="'+previousFocus+'"]')?.focus({preventScroll:true});
@@ -610,58 +668,83 @@ document.addEventListener('pointermove',ev=>{
 document.addEventListener('pointerup',()=>{if(drawing?.drag){const stop=e=>{e.stopImmediatePropagation();e.preventDefault()};document.addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>document.removeEventListener('click',stop,true),100)}drawing=null});
 document.addEventListener('pointercancel',()=>drawing=null);
 function timeText(){const sec=Math.max(0,Math.ceil((180000-elapsed())/1000));return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
-function remember(){game.history.push(structuredClone(game.board));if(game.history.length>100)game.history.shift();game.board.moves++;game.hintStage=0;game.mark=-1;game.hint=''}
 function error(t){game.errors++;game.hint=t;if(state.settings.mistakeHighlight){wrongFlash=true;clearTimeout(wrongTimer);wrongTimer=setTimeout(()=>{wrongFlash=false;if(page==='game'&&game)renderGame()},550)}tone(150,.14,'triangle');vibrate([18,28,18]);persist();renderGame()}
-async function move(kind,i){const g=game;if(!g||g.paused||g.busy||g.finished)return;const p=g.puzzle,b=g.board;let won=false;
- if(p.kind==='fill'){
-  if(kind==='tile'){if(p.tiles[i]!==null)return;const h=p.tiles.slice(0,i).filter(x=>x===null).length;if(b.filled[h]==null&&b.selected!==h){b.selected=h;g.hintStage=0;g.mark=-1;g.hint=''}renderGame();return}
-  if(kind!=='choice')return;const h=b.selected>=0?b.selected:nextHole(p,b),value=p.choices[i];
-  if(g.notesMode&&supportsNotes(p)&&b.filled[h]==null){
-   g.history.push(structuredClone(b));if(g.history.length>100)g.history.shift();
-   b.notes??={};const list=b.notes[h]?[...b.notes[h]]:[];
-   const idx=list.indexOf(value);if(idx>=0)list.splice(idx,1);else list.push(value);
-   if(list.length)b.notes[h]=list.sort((a,c)=>a.localeCompare(c,undefined,{numeric:true}));else delete b.notes[h];
-   tone(740,.035);vibrate(8);persist();renderGame();return;
-  }
-  if(value!==p.answer[h])return error('Try another tile. '+p.clue);
-  remember();b.filled[h]=value;if(b.notes){delete b.notes[h];if(state.settings.autoClearNotes&&(p.gridRule||p.rule==='crossSums')){const holes=p.tiles.map((t,idx)=>t===null?idx:-1).filter(idx=>idx>=0);const pos=holes[h],r0=Math.floor(pos/p.columns),c0=pos%p.columns,br=p.gridRule?.boxRows,bc=p.gridRule?.boxCols;holes.forEach((pIdx,oh)=>{const r1=Math.floor(pIdx/p.columns),c1=pIdx%p.columns;if(b.notes[oh]&&(r0===r1||c0===c1||(br&&bc&&Math.floor(r0/br)===Math.floor(r1/br)&&Math.floor(c0/bc)===Math.floor(c1/bc)))){b.notes[oh]=b.notes[oh].filter(x=>x!==value);if(!b.notes[oh].length)delete b.notes[oh]}})}}b.selected=-1;won=p.answer.every((v,j)=>b.filled[j]===v)
+async function move(kind,i){
+ const g=game;if(!g||g.paused||g.busy||g.finished)return;
+ const res=applyBoardMove(g,state,kind,i);
+ if(!res.handled)return;
+ if(res.error)return error(res.error);
+ if(res.noteUpdated){tone(740,.035);vibrate(8);persist();renderGame();return}
+ if(res.renderOnly){renderGame();return}
+ if(res.waitPairs){
+  g.busy=true;renderGame();const token=flashes;await wait(720);if(token!==flashes||game!==g)return;g.busy=false;g.board.open=[];
  }
- else if(kind!=='tile')return;
- else if(p.kind==='sequence'||p.kind==='memory'){if(i!==p.answer[b.route.length])return error('Try that step again. '+p.clue);remember();b.route.push(i);won=b.route.length===p.answer.length}
- else if(p.kind==='pairs'){if(b.open.includes(i)||b.matched.includes(i))return;remember();b.open.push(i);if(b.open.length===2){if(b.tiles[b.open[0]]===b.tiles[i]){b.matched.push(...b.open);b.open=[];won=b.matched.length===b.tiles.length}else{g.busy=true;renderGame();const token=flashes;await wait(720);if(token!==flashes||game!==g)return;g.busy=false;b.open=[]}}}
- else if(p.kind==='path'){const next=pathStep(p,b.route,i);if(!next)return error(b.route.length-1>=p.limit?'Move limit reached. Undo a step or restart the maze.':'That move is blocked. '+p.clue);remember();b.route=next;won=b.tiles[next.at(-1)]==='G'}
- else if(p.kind==='manipulate'){const changed=complexStep(p,{cells:b.tiles,selected:b.selected},i);if(!changed)return error(p.rule==='tangram'&&b.selected>=p.area?'Cannot place there — keep the piece inside the silhouette without overlapping.':p.clue);remember();b.tiles=changed.board.cells;b.selected=changed.board.selected;won=changed.solved}
- else if(p.kind==='rotate'){remember();b.tiles[i]=String((Number(b.tiles[i])+1)%4);won=b.tiles.every((v,j)=>v===p.answer[j])}
- else if(p.kind==='swap'||p.kind==='slide'){const j=p.kind==='slide'?b.tiles.indexOf(''):b.selected;
- if(p.kind==='swap'&&j<0){b.selected=i;renderGame();return}if(i===j){b.selected=-1;renderGame();return}
- if(p.kind==='slide'&&(Math.abs(i%p.columns-j%p.columns)+Math.abs(Math.floor(i/p.columns)-Math.floor(j/p.columns))!==1))return error('Choose a tile beside the empty space.');
- remember();[b.tiles[i],b.tiles[j]]=[b.tiles[j],b.tiles[i]];b.selected=-1;won=b.tiles.every((v,j)=>v===p.answer[j])}
- if(won)return finish();worldTone(b.moves,.08);vibrate(10);persist();if(g.guided&&!g.busy)hint(true);else renderGame()}
-function finish(){const g=game;g.elapsed=elapsed();g.finished=true;let stars=3,coins=0;const p=g.puzzle,b=g.board;
- stars=starsFor(g);
- const sec=Math.round(g.elapsed/1000),today=dateKey();
+ if(res.won)return finish();
+ worldTone(g.board.moves,.08);vibrate(10);persist();if(g.guided&&!g.busy)hint(true);else renderGame();
+}
+function buildShareData(g,stars,sec){
+ const b=g.board,streakNow=playStreak().current;
+ const modeLabel=g.mode==='daily'?'Daily Challenge':g.mode==='adventure'?'Level '+g.id:g.mode==='workout'?'Daily Workout':g.mode==='practice'?'Practice':'Endless Mode';
+ const tilesEmoji=g.mode==='practice'?'🧠✨':stars===3&&g.hints===0?'🟪🟪🟪🟪✨':stars===3?'🟪🟪🟪🟨':stars===2?'🟪🟪🟨⬜':'🟪🟨⬜⬜';
+ const code=g.mode==='adventure'&&g.id?'lvl-'+g.id:g.puzzle.rule==='crossSums'?'exp-'+(g.seed||0):[g.world,g.mechanic,g.difficulty,g.puzzle.source?.seed??0].join('-');
+ const isLiveWeb=typeof location!=='undefined'&&location.protocol.startsWith('http')&&!['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+ const shareUrl=isLiveWeb?(location.origin+location.pathname+'#c='+code):(appConfig.playStoreUrl||'');
+ const starText=g.mode==='practice'?'Solved':'★'.repeat(stars)+'☆'.repeat(3-stars);
+ const lines=[
+  '🧠 Mindfinity · '+modeLabel,
+  g.puzzle.title+' · '+starText,
+  tilesEmoji,
+  '⚡ '+b.moves+(b.moves===1?' move':' moves')+' · 💡 '+g.hints+(g.hints===1?' hint':' hints')+(state.settings.showTimer?' · ⏱️ '+sec+'s':'')+(streakNow?' · 🔥 '+streakNow+'d streak':'')
+ ];
+ if(shareUrl)lines.push(shareUrl);
+ return {modeLabel,puzzleTitle:g.puzzle.title,stars,moves:b.moves,hints:g.hints,sec,streak:streakNow,tilesEmoji,shareUrl,text:lines.join('\n')};
+}
+function renderShareCardHtml(d){
+ const cells=d.modeLabel==='Practice'?['on','on','spark']:[1,2,3].map(i=>i<=d.stars?'on':'off').concat(d.stars===3&&d.hints===0?['spark']:[]);
+ const blocks=cells.map(c=>'<i class="scBlock '+c+'"></i>').join('');
+ return '<div class="shareCard" aria-label="Shareable result card"><div class="scTop"><span class="scBrand">'+icon('stars')+' Mindfinity</span><span class="scMode">'+esc(d.modeLabel)+'</span></div><div class="scTitle">'+esc(d.puzzleTitle)+'</div><div class="scRow"><span class="scStars">'+(d.modeLabel==='Practice'?'Practice Clear':'★'.repeat(d.stars)+'☆'.repeat(3-d.stars))+'</span><span class="scBlocks">'+blocks+'</span></div><div class="scMeta"><span>'+d.moves+' moves</span><span>'+d.hints+' hints</span>'+(state.settings.showTimer?'<span>'+d.sec+'s</span>':'')+(d.streak?'<span class="scStreak">🔥 '+d.streak+'d streak</span>':'')+'</div></div>';
+}
+async function exportShareCardPng(d){
+ const canvas=document.createElement('canvas');canvas.width=900;canvas.height=500;
+ const ctx=canvas.getContext('2d');if(!ctx)return null;
+ const grad=ctx.createLinearGradient(0,0,900,500);
+ grad.addColorStop(0,'#191432');grad.addColorStop(0.55,'#35226d');grad.addColorStop(1,'#5c38c7');
+ ctx.fillStyle=grad;ctx.beginPath();ctx.roundRect(0,0,900,500,36);ctx.fill();
+ ctx.strokeStyle='rgba(255,255,255,0.16)';ctx.lineWidth=3;ctx.stroke();
+ ctx.fillStyle='rgba(255,255,255,0.08)';
+ for(let x=48;x<880;x+=36)for(let y=48;y<480;y+=36){ctx.beginPath();ctx.arc(x,y,1.5,0,Math.PI*2);ctx.fill();}
+ ctx.fillStyle='#dcd2ff';ctx.font='700 26px "Outfit", sans-serif';ctx.fillText('MINDFINITY · '+d.modeLabel.toUpperCase(),54,78);
+ ctx.fillStyle='#ffffff';ctx.font='700 54px "Outfit", sans-serif';ctx.fillText(d.puzzleTitle,54,158);
+ ctx.fillStyle='#ffd25a';ctx.font='700 44px "Outfit", sans-serif';
+ ctx.fillText(d.modeLabel==='Practice'?'✓ Practice Clear':'★'.repeat(d.stars)+'☆'.repeat(3-d.stars),54,232);
+ const bx0=54,by0=278;
+ for(let i=0;i<4;i++){
+  ctx.fillStyle=i<d.stars?'#a78bfa':(i===3&&d.stars===3&&d.hints===0?'#ffd25a':'rgba(255,255,255,0.16)');
+  ctx.beginPath();ctx.roundRect(bx0+i*58,by0,44,44,10);ctx.fill();
+ }
+ ctx.fillStyle='rgba(255,255,255,0.14)';ctx.beginPath();ctx.roundRect(54,376,792,72,18);ctx.fill();
+ ctx.fillStyle='#f3f0ff';ctx.font='600 24px "Plus Jakarta Sans", sans-serif';
+ const metaText=d.moves+' moves   ·   '+d.hints+' hints'+(state.settings.showTimer?'   ·   '+d.sec+'s':'')+(d.streak?'   ·   🔥 '+d.streak+'-day streak':'');
+ ctx.fillText(metaText,82,421);
+ return await new Promise(res=>canvas.toBlob(res,'image/png'));
+}
+function finish(){
+ const g=game,p=g.puzzle,b=g.board,today=dateKey();
  syncWakeLock();
- recordDnaSolve(state,{world:g.world,difficulty:g.difficulty||1,mode:g.mode,stars,hints:g.hints,errors:g.errors,sec,profile:state.profile||'learner',date:today});
- const masteredReview=recordMistake(state,{world:g.world,mechanic:g.mechanic,stars,hints:g.hints,errors:g.errors,mode:g.mode,date:today});
- if(g.mode==='adventure'){const previous=state.stars[g.id]||0;coins=Math.max(0,stars-previous)*5;state.stars[g.id]=Math.max(stars,previous);if(!g.hints)state.clean[g.id]=true;if(!previous&&g.id%100===0)coins+=100;state.last=unlocked();state.session=null}
- if(g.mode==='daily'&&!state.days[g.date]){coins=25;state.days[g.date]={stars,moves:b.moves}}
- if(g.mode==='workout'){
-  const k=dateKey();state.workout??={};const cur=state.workout[k]||{done:0,bonus:false};
-  cur.done=Math.max(cur.done,g.workoutStep+1);
-  if(cur.done>=3&&!cur.bonus){cur.bonus=true;coins+=30}else coins+=5;
-  state.workout[k]=cur;
- }
- if(g.mode==='practice')state.practice++;
- state.stats??={...defaults.stats};state.stats.solved=(state.stats.solved||0)+1;state.stats.totalTime=(state.stats.totalTime||0)+sec;
- if(g.mode!=='practice'&&stars===3)state.stats.bestTime=state.stats.bestTime==null?sec:Math.min(state.stats.bestTime,sec);
- if(g.mode==='endless')state.stats.endless=(state.stats.endless||0)+1;
- if(g.mode==='daily')state.stats.daily=(state.stats.daily||0)+1;
- const firstToday=!state.playedDays[today];state.playedDays[today]=true;
- state.dailySolved??={};state.dailySolved[today]=(state.dailySolved[today]||0)+1;
- const earned=[];for(const [name,,goal,value,,reward=15] of badges){if(value()>=goal&&!state.badges[name]){state.badges[name]=true;coins+=reward;earned.push(name)}}
- state.coins+=coins;save();syncNotifications();worldTone(0,.15);setTimeout(()=>worldTone(2,.18),110);setTimeout(()=>worldTone(4,.28),230);if(earned.length)setTimeout(()=>worldTone(5,.3),380);vibrate([16,40,24,40,45]);renderGame();
+ const {stars,coins,sec,masteredReview,firstToday,earned}=completeGame(g,state,{today,defaultsStats:defaults.stats,badges,unlockedFn:unlocked});
+ pendingInterstitial=shouldTriggerInterstitial(g,state);
+ save();syncNotifications();worldTone(0,.15);setTimeout(()=>worldTone(2,.18),110);setTimeout(()=>worldTone(4,.28),230);if(earned.length)setTimeout(()=>worldTone(5,.3),380);vibrate([16,40,24,40,45]);renderGame();
+ lastWinSummary=buildShareData(g,stars,sec);
+ lastWinSummary.earnedCoins=coins;
+ lastWinSummary.doubled=false;
+ showWinModal(g,p,b,stars,coins,sec,masteredReview,firstToday,earned);
+}
+function showWinModal(g,p,b,stars,coins,sec,masteredReview,firstToday,earned){
  const woNext=g.mode==='workout'&&g.workoutStep<2?btn('workout:'+(g.workoutStep+1),'Next workout ('+(g.workoutStep+2)+'/3)','play','primary'):'';
- modal(g.mode==='adventure'&&g.id%100===0?'World complete!':g.mode==='workout'&&g.workoutStep===2?'Workout complete!':'Puzzle complete!','<div class="win"><span class="medal earned">'+icon('award')+'</span>'+(g.mode==='practice'?'':'<div class="winStars">'+'★'.repeat(stars)+'☆'.repeat(3-stars)+'</div>')+'<p>'+b.moves+(b.moves===1?' move':' moves')+' · '+g.hints+(g.hints===1?' hint':' hints')+(state.settings.showTimer?' · '+sec+'s':'')+'</p><b>'+icon('coin')+' '+coins+' coins earned</b>'+(masteredReview?'<p class="streakWin">'+icon('check')+' Tricky puzzle type mastered!</p>':'')+(firstToday?'<p class="streakWin">'+icon('calendar')+' '+playStreak().current+'-day streak · Today complete</p>':'')+(earned.length?'<p>Achievement unlocked · '+earned.join(', ')+'</p>':'')+'<details class="conceptNote"><summary>Why this solution works</summary><p>'+esc(p.explanation)+'</p></details></div>',(woNext||(g.mode==='adventure'&&g.id<1200?btn('next','Next level','play','primary'):g.mode==='endless'||g.mode==='practice'?btn('another',g.guided?'Try independently':'Next puzzle','play','primary'):''))+btn('replay','Replay','restart')+btn('share','Share','link')+btn(returnGame?'returnGame':g.mode==='adventure'?'worlds':'home',returnGame?'Resume adventure':g.mode==='adventure'?'World map':'Play hub'))}
+ const doubleBtn=coins>0&&!lastWinSummary?.doubled?btn('doubleWinCoins','Watch Ad · 2× Coins (+'+coins+')','coin','secondary doubleCoinBtn'):'';
+ const shownCoins=lastWinSummary?.doubled?coins*2:coins;
+ modal(g.mode==='adventure'&&g.id%100===0?'World complete!':g.mode==='workout'&&g.workoutStep===2?'Workout complete!':'Puzzle complete!','<div class="win"><span class="medal earned">'+icon('award')+'</span>'+(g.mode==='practice'?'':'<div class="winStars">'+'★'.repeat(stars)+'☆'.repeat(3-stars)+'</div>')+'<p>'+b.moves+(b.moves===1?' move':' moves')+' · '+g.hints+(g.hints===1?' hint':' hints')+(state.settings.showTimer?' · '+sec+'s':'')+'</p><b>'+icon('coin')+' '+shownCoins+' coins earned'+(lastWinSummary?.doubled?' (2×!)':'')+'</b>'+(masteredReview?'<p class="streakWin">'+icon('check')+' Tricky puzzle type mastered!</p>':'')+(firstToday?'<p class="streakWin">'+icon('calendar')+' '+playStreak().current+'-day streak · Today complete</p>':'')+(earned.length?'<p>Achievement unlocked · '+earned.join(', ')+'</p>':'')+renderShareCardHtml(lastWinSummary)+'<details class="conceptNote"><summary>Why this solution works</summary><p>'+esc(p.explanation)+'</p></details></div>',(woNext||(g.mode==='adventure'&&g.id<1200?btn('next','Next level','play','primary'):g.mode==='endless'||g.mode==='practice'?btn('another',g.guided?'Try independently':'Next puzzle','play','primary'):''))+doubleBtn+btn('replay','Replay','restart')+btn('share','Share Result','copy')+btn('saveCard','Save Card','upload')+btn(returnGame?'returnGame':g.mode==='adventure'?'worlds':'home',returnGame?'Resume adventure':g.mode==='adventure'?'World map':'Play hub'));
+}
 function storageBytes(){try{return new Blob([localStorage.getItem('mindfinity.v1')||'']).size}catch{return JSON.stringify(state).length}}
 async function refreshRuntimeCache(){
  try{runtimeInfoCache=await readRuntimeAppInfo();if(page==='settings'&&settingsSub==='about')settings()}catch{}
@@ -713,10 +796,18 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
  if(['home','worlds','achievements','settings','practice','daily','endless','world','level','continue','back','workout'].includes(a))leave();
  switch(a){
  case 'home':home();break;
- case 'back':if(game?.mode==='adventure')map();else home();break;
- case 'worlds':world=game?.world??Math.floor((unlocked()-1)/100);mapFilter=-1;map();break;
- case 'world':world=n;mapFilter=-1;map();break;
- case 'filter':mapFilter=n;map();break;
+ case 'back':if(game?.mode==='adventure')openWorld(game.world,game.id);else home();break;
+ case 'worlds':openWorld(levelPlan(unlocked()).world);break;
+ case 'world':openWorld(n);break;
+ case 'mapNext':case 'mapPrev':{
+  const button=main.querySelector('[data-act="'+a+'"]');
+  if(!button||button.disabled)break;
+  levelPage+=a==='mapNext'?1:-1;
+  map();
+  const nextButton=main.querySelector('[data-act="'+a+'"]');
+  (nextButton.disabled?main.querySelector('.mapPaging button:enabled'):nextButton)?.focus({preventScroll:true});
+  break;
+ }
  case 'profile':applyProfile(param);toast(profiles[param].label+' selected.');if(page==='settings')settings();else home();break;
  case 'avatar':if(!avatars.includes(param))break;state.player??={...defaults.player};state.player.avatar=param;save();if(page==='settings')settings();else home();break;
  case 'age':{
@@ -736,9 +827,9 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   state.player.ageGroup=ag.id;state.player.ageGroupChanged=true;applyProfile(ag.profile);
   dialog.close();toast(ag.label+' saved & locked.');settings();break;
  }
- case 'onbNext':captureOnboardingInputs();onboardStep=Math.min(3,onboardStep+1);home();break;
+ case 'onbNext':captureOnboardingInputs();if(!validateOnboardingStep(onboardStep))break;onboardStep=Math.min(3,onboardStep+1);home();break;
  case 'onbPrev':captureOnboardingInputs();onboardStep=Math.max(0,onboardStep-1);home();break;
- case 'onbFinish':completeOnboardingWizard();break;
+ case 'onbFinish':captureOnboardingInputs();if(!validateOnboardingStep(0)||!validateOnboardingStep(1)||!validateOnboardingStep(2))break;completeOnboardingWizard();break;
  case 'onbEnterHub':{
   clearTimeout(celebrateTimer);onboardCelebrating=false;
   home();
@@ -907,6 +998,79 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
  case 'rules':pauseClock();modal('Puzzle rules','<div class="rulesList">'+ruleText(game).map(t=>'<p class="'+(t.startsWith('Keyboard shortcuts:')?'ruleItem ruleShortcut':'ruleItem')+'">'+esc(t)+'</p>').join('')+'</div>',btn('resume','Back to puzzle','play','primary'));break;
  case 'pause':promptPause();break;
  case 'hint':hint();break;
+ case 'watchHintAd':{
+  modal('Loading Hint Reward','<p id="adStatusText">Preparing short sponsored break…</p>','');
+  showRewardedAd({
+   adUnitId:appConfig.admobRewardedHintId||'',
+   onTick:sec=>{const el=$('#adStatusText');if(el)el.textContent='Reward unlocking in '+sec+'s…';}
+  }).then(r=>{
+   if(r.rewarded){
+    state.hintBalance=(state.hintBalance==null?0:Math.max(0,Math.floor(Number(state.hintBalance)||0)))+HINT_AD_REWARD;
+    save();
+    toast('+'+HINT_AD_REWARD+' Hints unlocked! ('+state.hintBalance+' left)');
+   }else{
+    toast('Ad was closed early — no hints added.');
+   }
+   dialog.close();resumeClock();renderGame();
+  });
+  break;
+ }
+ case 'doubleWinCoins':{
+  if(!lastWinSummary||lastWinSummary.doubled||!(lastWinSummary.earnedCoins>0))break;
+  const bonus=lastWinSummary.earnedCoins;
+  modal('Doubling Coins','<p id="adStatusText">Preparing short sponsored break…</p>','');
+  showRewardedAd({
+   adUnitId:appConfig.admobRewardedCoinsId||'',
+   onTick:sec=>{const el=$('#adStatusText');if(el)el.textContent='2× Coins unlocking in '+sec+'s…';}
+  }).then(r=>{
+   if(r.rewarded){
+    state.coins=Math.max(0,Math.floor(Number(state.coins)||0))+bonus;
+    lastWinSummary.doubled=true;
+    save();nav();
+    toast('2× Coins! +'+bonus+' bonus coins added.');
+   }else{
+    toast('Ad closed early — coins not doubled.');
+   }
+   if(game){
+    const b=game.board;
+    showWinModal(game,game.puzzle,b,lastWinSummary.stars,bonus,lastWinSummary.sec,false,false,[]);
+   }else dialog.close();
+  });
+  break;
+ }
+ case 'recoverStreakAd':{
+  const rec=canRecoverStreak(state.playedDays,state.shieldedDays,dateKey());
+  if(!rec.canRecover)break;
+  modal('Recover Your Streak','<p id="adStatusText">Preparing short sponsored break…</p>','');
+  showRewardedAd({
+   adUnitId:appConfig.admobRewardedStreakId||'',
+   onTick:sec=>{const el=$('#adStatusText');if(el)el.textContent='Streak recovery in '+sec+'s…';}
+  }).then(r=>{
+   dialog.close();
+   if(r.rewarded){
+    state.shieldedDays??={};
+    state.shieldedDays[rec.missedDay]=true;
+    save();nav();home();
+    toast('Streak recovered!');
+   }else{
+    toast('Ad closed early — streak not recovered.');
+   }
+  });
+  break;
+ }
+ case 'openStore':openStore();break;
+ case 'buyPack':{
+  const res=applyStorePack(param,state);
+  if(!res.ok){
+   if(res.reason==='already_owned')toast('You already own Remove Ads!');
+   break;
+  }
+  save();nav();
+  tone(523,.1);setTimeout(()=>tone(659,.12),90);setTimeout(()=>tone(784,.18),180);
+  toast(res.pack.title+' unlocked! (Preview)');
+  openStore();
+  break;
+ }
  case 'explain':pauseClock();modal('Solution explained','<p>'+esc(game.puzzle.explanation)+'</p><p>'+esc(sampleSolution(game.puzzle))+'</p>',btn('resume','Back to puzzle','play','primary'));break;
  case 'watch':if(game?.mode==='practice' && game.puzzle.kind==='memory' && !game.busy && !game.paused && !game.finished)demonstrate();break;
  case 'undo':if(game.busy||game.finished)return;if(game.history.length){game.board=game.history.pop();game.hintStage=0;game.hint='';game.mark=-1;tone(392,.05);setTimeout(()=>tone(311,.06),55);persist();renderGame()}else toast('There are no moves to undo.');break;
@@ -916,27 +1080,78 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
  case 'learn':pauseClock();returnGame=game;configure('practice',game.world,game.mechanic);break;
  case 'returnGame':returnToGame();break;
  case 'another':if(game.puzzle.rule==='crossSums'){openExpert();break}if(game.guided)setup.guided=false;begin();break;
- case 'next':level(game.id+1);break;
+ case 'next':{
+  const nextId=game.id+1;
+  if(pendingInterstitial&&!state.adsRemoved){
+   pendingInterstitial=false;
+   save();
+   interstitialAbort=new AbortController();
+   modal('Quick Break','<p id="adStatusText">Next level loading in 3s…</p>',btn('skipInterstitial','Skip Ad','right','secondary'));
+   showInterstitialAd({
+    adUnitId:appConfig.admobInterstitialId||'',
+    signal:interstitialAbort.signal,
+    onTick:sec=>{const el=$('#adStatusText');if(el)el.textContent='Next level loading in '+sec+'s…';}
+   }).then(()=>{
+    interstitialAbort=null;
+    if(dialog.open)dialog.close();
+    level(nextId);
+   });
+   break;
+  }
+  level(nextId);
+  break;
+ }
+ case 'skipInterstitial':{
+  if(interstitialAbort)interstitialAbort.abort();
+  break;
+ }
  case 'untimed':dialog.close();game.timed=false;resumeClock();activateBoard();break;
  case 'export':{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='mindfinity-progress-'+dateKey()+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);break}
+ case 'buyShield':{
+  const res=buyStreakShield(state);
+  if(!res.ok){
+   if(res.reason==='max')toast('You already have the maximum '+MAX_SHIELDS+' Streak Shields.');
+   else toast('Need '+(SHIELD_COST-res.coins)+' more coins for a Streak Shield.');
+   break;
+  }
+  save();nav();tone(523,.1);setTimeout(()=>tone(659,.14),90);vibrate([10,20,14]);
+  toast('Streak Shield activated! ('+res.shields+'/'+MAX_SHIELDS+')');
+  if(page==='home')home();else if(page==='achievements')achievements();
+  break;
+ }
  case 'share':{
-  if(!game)break;
-  const code=game.mode==='adventure'&&game.id?'lvl-'+game.id:game.puzzle.rule==='crossSums'?'exp-'+(game.seed||0):[game.world,game.mechanic,game.difficulty,game.puzzle.source?.seed??0].join('-');
-  const shareUrl=location.origin+location.pathname+'#c='+code;
-  const text='Try this Mindfinity puzzle ('+game.puzzle.title+')! '+shareUrl;
-  if(navigator.share)navigator.share({title:'Mindfinity Challenge',text,url:shareUrl}).catch(()=>{});
-  else if(navigator.clipboard?.writeText)navigator.clipboard.writeText(shareUrl).then(()=>toast('Challenge link copied!')).catch(()=>toast(shareUrl));
-  else toast(shareUrl);
+  if(!game&&!lastWinSummary)break;
+  const d=lastWinSummary||buildShareData(game,3,0);
+  if(navigator.share){
+   const payload={title:'Mindfinity · '+d.modeLabel,text:d.text};
+   if(d.shareUrl)payload.url=d.shareUrl;
+   navigator.share(payload).catch(()=>{});
+  }else if(navigator.clipboard?.writeText){
+   navigator.clipboard.writeText(d.text).then(()=>toast('Result card copied!')).catch(()=>toast(d.text));
+  }else toast(d.text);
+  break;
+ }
+ case 'saveCard':{
+  if(!lastWinSummary)break;
+  exportShareCardPng(lastWinSummary).then(blob=>{
+   if(!blob){toast('Could not generate card image.');return}
+   const file=typeof File!=='undefined'?new File([blob],'mindfinity-result.png',{type:'image/png'}):null;
+   if(file&&navigator.canShare?.({files:[file]})&&navigator.share){
+    navigator.share({title:'Mindfinity Result',files:[file]}).catch(()=>{});
+   }else{
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='mindfinity-result.png';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('Result card image saved!');
+   }
+  }).catch(()=>toast('Could not export result card.'));
   break;
  }
  case 'import':$('#importFile')?.click();break;
  case 'privacy':settings('privacy');break;
  case 'fullscreen':(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast('Fullscreen is unavailable in this window.'));break;
  }}
-function sampleSolution(p){if(p.kind==='pairs')return 'Pair identical tiles. '+[...new Set(p.tiles)].map(v=>v+' at '+p.tiles.map((x,i)=>x===v?i+1:null).filter(Boolean).join(' and ')).join('. ');
- if(p.kind==='path'){const route=[p.answer[0]],inputs=[];for(const dest of p.answer.slice(1)){const i=p.tiles.findIndex((_,j)=>pathStep(p,route,j)?.at(-1)===dest);inputs.push('R'+(1+Math.floor(i/p.columns))+'C'+(1+i%p.columns));route.push(dest)}return 'From S, select these squares in order: '+inputs.join(' → ')+'.'}
- if(['sequence','memory','manipulate'].includes(p.kind))return 'Positions in order: '+p.answer.map(i=>i+1).join(' → ')+'.';
- return (p.kind==='fill'?'Missing tiles in reading order: ':'Target layout in reading order: ')+p.answer.join(' · ')+'.'}
+
 document.addEventListener('click',ev=>{const el=ev.target.closest('[data-act]');if(el&&!el.disabled){action(el.dataset.act);if(state.settings.music&&!musicTick)music()}});
 document.addEventListener('input',ev=>{if(ev.target.id==='playerName'){state.player??={...defaults.player};if(state.player.nameLocked&&state.player.name)return;state.player.name=ev.target.value.slice(0,24);save()}});
 document.addEventListener('change',ev=>{const el=ev.target;if(el.id==='category'){setup.world=+el.value;setup.mechanic=0;setupScreen()}if(el.id==='mechanic')setup.mechanic=+el.value;if(el.id==='changeExperience'){setExperience(el.value);settings()}if(el.id==='playerName'&&el.value.trim()&&page==='settings'&&!state.player?.nameLocked){state.player.nameLocked=true;save();settings();toast('Profile name saved and locked.')}if(el.id==='playerDob'||el.id==='changeDob'){const age=ageFromDob(el.value);if(el.value&&age==null){toast('Please enter a valid date of birth.');return}state.player??={...defaults.player};state.player.dob=el.value||'';const agId=ageGroupFromAge(age);if(agId&&page!=='settings'){const ag=ageGroups.find(x=>x.id===agId);if(ag){state.player.ageGroup=ag.id;applyProfile(ag.profile)}}save();if(page==='settings')settings();else home()}if(el.id==='playerProfession'||el.id==='changeProfession'){state.player??={...defaults.player};state.player.profession=el.value;save()}if(el.id==='favCategory'||el.id==='changeFocusWorld'){state.player??={...defaults.player};state.player.focusWorld=Number(el.value)||0;save();if(page==='home')home()}if(el.id==='onboardStreakNotif'){state.settings.notifStreakSaver=!!el.checked;if(el.checked)state.settings.notifDaily=true;save();syncNotifications()}if(el.id==='experience'){state.player??={...defaults.player};state.player.pendingExp=el.value;save();home();return}if(el.id==='importFile'&&el.files?.[0]){const file=el.files[0];if(file.size>2*1024*1024){toast('Backup file is too large (max 2 MB).');el.value='';return}const reader=new FileReader();reader.onload=()=>{try{const parsed=sanitizeBackupPayload(JSON.parse(String(reader.result)));if(!parsed)throw Error();state=migrateState(parsed,dateKey(),defaultReduced);save();music();syncNotifications();toast('Progress restored!');settings()}catch{toast('Invalid backup file.')}};reader.readAsText(file);el.value=''}if(el.dataset.setting){const key=el.dataset.setting,val=el.type==='time'?el.value:el.type==='checkbox'?el.checked:+el.value;state.settings[key]=val;if(key==='largeText')state.settings.fontScale=val?Math.max(1.15,state.settings.fontScale||1):1;if(key==='autoSave'&&!val)state.session=null;save();music();nav();if(['notifDaily','notifWorkout','notifStreakSaver','notifTime','quietEnabled','quietStart','quietEnd'].includes(key))syncNotifications(true);if(page==='settings')settings()}});

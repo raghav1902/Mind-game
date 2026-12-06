@@ -11,6 +11,10 @@ export const appConfig = {
   supportEmail: '',
   websiteUrl: '',
   playStoreUrl: '',
+  admobRewardedHintId: '',
+  admobRewardedCoinsId: '',
+  admobRewardedStreakId: '',
+  admobInterstitialId: '',
   privacyPolicyPath: './privacy.html',
   changelog: [
     {

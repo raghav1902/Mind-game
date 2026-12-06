@@ -1,3 +1,5 @@
+import {pathStep,solvePath,complexHint,slideHint} from './late.js';
+
 const controls = {
   fill: 'Select any empty space, then choose its value. You can fill the spaces in any order.',
   sequence: 'Tap one tile at a time in the required order.',
@@ -48,7 +50,35 @@ export function ruleText(game) {
   return text;
 }
 
+// Use the closest printed numbers, even when no adjacent pair is visible.
+export function equalJumpExample(puzzle) {
+  if (puzzle.title !== 'Missing Numbers') return null;
+  let previous = -1, start = -1, end = -1;
+  for (const [i, value] of puzzle.tiles.entries()) {
+    if (value == null) continue;
+    if (previous >= 0 && (start < 0 || i - previous < end - start)) {
+      start = previous;
+      end = i;
+    }
+    previous = i;
+  }
+  if (start < 0) return null;
+  const from = puzzle.tiles[start], to = puzzle.tiles[end];
+  const clue = end === start + 1 ? 'How much does the number change from ' + from + ' to ' + to + '?' :
+    'From ' + from + ' to ' + to + ' there are ' + (end - start) + ' equal jumps. How big is one jump?';
+  return {start, end, clue};
+}
+
 export function boardClue(puzzle, board, index) {
+  const example = equalJumpExample(puzzle);
+  if (example) return example.clue;
+  if (puzzle.rule === 'domino' || puzzle.rule === 'signal') {
+    const previous = board.route.at(-1);
+    const link = puzzle.tiles[previous ?? puzzle.answer[0]].split(' → ');
+    return previous === undefined
+      ? 'Find the link that starts with ' + link[0] + '.'
+      : 'Your last link ends at ' + link[1] + '. Find that symbol on the left.';
+  }
   if (!Number.isInteger(index) || index < 0 || puzzle.kind !== 'fill') return puzzle.clue;
   const w = puzzle.columns;
   const row = Math.floor(index / w), col = index % w;
@@ -127,5 +157,68 @@ export function boardClue(puzzle, board, index) {
       'The remaining candidates are ' + digits.join(', ') + '. Compare the other gaps and any placement rules.') + relNote;
   }
   return puzzle.clue;
+}
+
+export const supportsNotes = p => p.kind === 'fill' && !!(p.gridRule || p.binaryRule || p.rule === 'crossSums');
+
+export function nextHole(p, b) {
+  return p.answer.findIndex((_, i) => b.filled[i] == null);
+}
+
+const nextIndexHandlers = {
+  fill: (p, b) => p.tiles.map((t, i) => t === null ? i : -1).filter(i => i >= 0)[b.selected >= 0 ? b.selected : nextHole(p, b)],
+  sequence: (p, b) => p.answer[b.route.length],
+  memory: (p, b) => p.answer[b.route.length],
+  path: (p, b) => {
+    const route = solvePath(p, b.route);
+    const landing = route?.[b.route.length];
+    return landing == null ? undefined : p.tiles.findIndex((_, i) => pathStep(p, b.route, i)?.at(-1) === landing);
+  },
+  pairs: (p, b) => b.open.length
+    ? p.tiles.findIndex((v, i) => v === p.tiles[b.open[0]] && i !== b.open[0])
+    : p.tiles.findIndex((_, i) => !b.matched.includes(i)),
+  slide: (p, b) => slideHint(p, b.tiles),
+  manipulate: (p, b) => complexHint(p, {cells: b.tiles, selected: b.selected})
+};
+
+export function nextIndex(p, b) {
+  const fn = nextIndexHandlers[p.kind];
+  return fn ? fn(p, b) : b.tiles.findIndex((v, i) => v !== p.answer[i]);
+}
+
+export function stepHintText(p, b, index, stage) {
+  let text = boardClue(p, b, index);
+  if (p.title === 'Missing Numbers') {
+    if (stage === 2) return 'Use the same jump between every pair of neighboring tiles.';
+    if (stage === 3) return 'Start at the nearest printed number. Count forward or backward by one jump per arrow.';
+    return text;
+  }
+  if (stage === 2) return 'Look at the highlighted tile.';
+  if (stage === 3) {
+    if (p.kind === 'fill') return text + ' Place ' + p.answer[b.selected >= 0 ? b.selected : nextHole(p, b)] + ' here.';
+    if (p.kind === 'swap') return 'Move ' + p.answer[index] + ' to position ' + (index + 1) + '. Select the matching tile and its destination.';
+    if (p.kind === 'rotate') return 'Turn the highlighted tile clockwise until it matches the target.';
+    return 'Select position ' + (index + 1) + ' next. ' + p.clue;
+  }
+  return text;
+}
+
+export function sampleSolution(p) {
+  if (p.kind === 'pairs') {
+    return 'Pair identical tiles. ' + [...new Set(p.tiles)].map(v => v + ' at ' + p.tiles.map((x, i) => x === v ? i + 1 : null).filter(Boolean).join(' and ')).join('. ');
+  }
+  if (p.kind === 'path') {
+    const route = [p.answer[0]], inputs = [];
+    for (const dest of p.answer.slice(1)) {
+      const i = p.tiles.findIndex((_, j) => pathStep(p, route, j)?.at(-1) === dest);
+      inputs.push('R' + (1 + Math.floor(i / p.columns)) + 'C' + (1 + i % p.columns));
+      route.push(dest);
+    }
+    return 'From S, select these squares in order: ' + inputs.join(' → ') + '.';
+  }
+  if (['sequence', 'memory', 'manipulate'].includes(p.kind)) {
+    return 'Positions in order: ' + p.answer.map(i => i + 1).join(' → ') + '.';
+  }
+  return (p.kind === 'fill' ? 'Missing tiles in reading order: ' : 'Target layout in reading order: ') + p.answer.join(' · ') + '.';
 }
 

@@ -1,7 +1,8 @@
-﻿/* Grouped Android-style Settings Hub & 8 Dedicated Subpages */
+/* Grouped Android-style Settings Hub & 8 Dedicated Subpages */
 import {icon} from './ui.js';
 import {appConfig} from './config.js';
-import {rankTitleFor} from './profiles.js';
+import {rankTitleFor, effectiveReminderTime} from './profiles.js';
+export {effectiveReminderTime};
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const btn = (a, t, i = '', c = 'secondary') => '<button class="' + c + '" data-act="' + a + '">' + (i ? icon(i) : '') + esc(t) + '</button>';
@@ -20,14 +21,7 @@ function swRow(settings, k, n, desc = '') {
   return '<label class="setting"><span><strong>' + esc(n) + '</strong>' + (desc ? '<small>' + esc(desc) + '</small>' : '') + '</span><span class="switch"><input type="checkbox" data-setting="' + k + '" ' + (settings[k] ? 'checked' : '') + '><i></i></span></label>';
 }
 
-export function effectiveReminderTime(s) {
-  const t = s.notifTime || '09:00';
-  if (!s.quietEnabled) return { time: t, shifted: false };
-  const toMin = v => { const [h, m] = String(v || '00:00').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
-  const m = toMin(t), qs = toMin(s.quietStart || '22:00'), qe = toMin(s.quietEnd || '07:00');
-  const inQuiet = qs <= qe ? (m >= qs && m < qe) : (m >= qs || m < qe);
-  return inQuiet ? { time: s.quietEnd || '07:00', shifted: true } : { time: t, shifted: false };
-}
+
 
 export const professions = [
   'Student',

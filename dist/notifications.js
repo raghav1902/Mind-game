@@ -1,5 +1,6 @@
 /* Smart streak-aware local notification planner (100% offline/on-device). */
-import { effectiveReminderTime } from './settings-ui.js';
+import { ageFromDob, ageGroupFromAge, effectiveReminderTime } from './profiles.js';
+export { ageFromDob, ageGroupFromAge };
 
 const DAILY_HOOKS = [
   (name, focus) => [`Good day, ${name}! Your ${focus} warm-up is ready`, 'Solve today’s Daily Challenge (+25 coins) to keep your brain sharp.'],
@@ -7,26 +8,6 @@ const DAILY_HOOKS = [
   (name) => [`Your Mindfinity Brain Walk awaits, ${name}`, 'Memory, Words, and Logic — finish all 3 pillars for +30 bonus coins!'],
   (name, focus, rank) => [`${rank} ${name}, ready to level up?`, `One clean ${focus} win boosts your Mind DNA today.`]
 ];
-
-export function ageFromDob(dobStr, refDate = new Date()) {
-  if (!dobStr || !/^\d{4}-\d{2}-\d{2}$/.test(String(dobStr))) return null;
-  const [y, m, d] = String(dobStr).split('-').map(Number);
-  const birth = new Date(y, m - 1, d);
-  if (Number.isNaN(birth.getTime()) || birth.getFullYear() !== y || birth.getMonth() !== m - 1 || birth.getDate() !== d) return null;
-  let age = refDate.getFullYear() - y;
-  const monthDiff = refDate.getMonth() - (m - 1);
-  if (monthDiff < 0 || (monthDiff === 0 && refDate.getDate() < d)) age--;
-  if (age < 3 || age > 115) return null;
-  return age;
-}
-
-export function ageGroupFromAge(age) {
-  if (age == null) return null;
-  if (age < 13) return 'kids';
-  if (age <= 17) return 'teen';
-  if (age <= 49) return 'adult';
-  return 'senior';
-}
 
 export function buildNotificationPlan({ state, todaySolved = false, streakCount = 0, focusName = 'Logic & Puzzles', hardestMech = '', rank = 'Curious Beginner', now = new Date() }) {
   const s = state.settings || {};
