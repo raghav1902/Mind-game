@@ -1,7 +1,7 @@
 import {dnaSkills,ensureDna,analyzeDna,renderDnaRadar,strengthReason,topMistakes} from './dna.js';
 import {appConfig,missingReleaseFields,readRuntimeAppInfo} from './config.js';
 import {showRewardedAd,shouldTriggerInterstitial,showInterstitialAd,STORE_PACKS,applyStorePack,HINT_AD_REWARD} from './ads.js';
-import {buildDefaultState,migrateState,sanitizeBackupPayload,syncActiveIntoRegistry,switchLocalProfile,createLocalProfile,deleteLocalProfile,rankTitleFor,ageGroups,profiles,ageFromDob,ageGroupFromAge,effectiveReminderTime,applyProfilePreset} from './profiles.js';
+import {buildDefaultState,migrateState,syncActiveIntoRegistry,rankTitleFor,ageGroups,profiles,ageFromDob,ageGroupFromAge,effectiveReminderTime,applyProfilePreset} from './profiles.js';
 import {renderSettingsView,subpageTitles,professionOptions} from './settings-ui.js';
 import {buildNotificationPlan} from './notifications.js';
 import {streakInfo,reconcileStreakShields,buyStreakShield,canRecoverStreak,SHIELD_COST,MAX_SHIELDS} from './streak.js';
@@ -27,7 +27,7 @@ let state=migrateState(null,dateKey(),defaultReduced);
 try{const old=JSON.parse(localStorage.getItem('mindfinity.v1')||'{}');state=migrateState(old,dateKey(),defaultReduced)}catch{}
 const initialShieldsUsed=reconcileStreakShields(state,dateKey());
 if(initialShieldsUsed>0){try{localStorage.setItem('mindfinity.v1',JSON.stringify(state))}catch{}}
-let page='home',settingsSub=null,world=0,mapFilter=-1,mode='adventure',game=null,returnGame=null,setup={world:0,mechanic:0,difficulty:1,timed:false,guided:true},campaign=[],audioCtx,musicTick,melody=0,flashes=0,toastTimeout,storageOK=true,dnaShowBaseline=false,wakeLockRef=null,wrongFlash=false,wrongTimer=null,cachedAssetCount=0,tourStep=0,onboardStep=0,onboardCelebrating=false,celebrateTimer=null;
+let page='home',settingsSub=null,world=0,mapFilter=-1,mode='adventure',game=null,returnGame=null,setup={world:0,mechanic:0,difficulty:1,timed:false,guided:true},campaign=[],audioCtx,musicTick,melody=0,flashes=0,toastTimeout,storageOK=true,dnaShowBaseline=false,wakeLockRef=null,wrongFlash=false,wrongTimer=null,tourStep=0,onboardStep=0,onboardCelebrating=false,celebrateTimer=null;
 let runtimeInfoCache={name:appConfig.appName,id:appConfig.packageId,version:appConfig.fallbackVersion,build:appConfig.fallbackBuild,platform:'Web / PWA',dynamic:false},lastWinSummary=null,pendingInterstitial=false,interstitialAbort=null;
 const total=()=>Object.keys(state.stars).length,unlocked=()=>Math.min(1200,total()+1),starCount=()=>Object.values(state.stars).reduce((a,b)=>a+b,0);
 const completeIn=w=>Object.keys(state.stars).filter(i=>Math.floor((i-1)/100)===w).length;
@@ -745,10 +745,8 @@ function showWinModal(g,p,b,stars,coins,sec,masteredReview,firstToday,earned){
  const shownCoins=lastWinSummary?.doubled?coins*2:coins;
  modal(g.mode==='adventure'&&g.id%100===0?'World complete!':g.mode==='workout'&&g.workoutStep===2?'Workout complete!':'Puzzle complete!','<div class="win"><span class="medal earned">'+icon('award')+'</span>'+(g.mode==='practice'?'':'<div class="winStars">'+'★'.repeat(stars)+'☆'.repeat(3-stars)+'</div>')+'<p>'+b.moves+(b.moves===1?' move':' moves')+' · '+g.hints+(g.hints===1?' hint':' hints')+(state.settings.showTimer?' · '+sec+'s':'')+'</p><b>'+icon('coin')+' '+shownCoins+' coins earned'+(lastWinSummary?.doubled?' (2×!)':'')+'</b>'+(masteredReview?'<p class="streakWin">'+icon('check')+' Tricky puzzle type mastered!</p>':'')+(firstToday?'<p class="streakWin">'+icon('calendar')+' '+playStreak().current+'-day streak · Today complete</p>':'')+(earned.length?'<p>Achievement unlocked · '+earned.join(', ')+'</p>':'')+renderShareCardHtml(lastWinSummary)+'<details class="conceptNote"><summary>Why this solution works</summary><p>'+esc(p.explanation)+'</p></details></div>',(woNext||(g.mode==='adventure'&&g.id<1200?btn('next','Next level','play','primary'):g.mode==='endless'||g.mode==='practice'?btn('another',g.guided?'Try independently':'Next puzzle','play','primary'):''))+doubleBtn+btn('replay','Replay','restart')+btn('share','Share Result','copy')+btn('saveCard','Save Card','upload')+btn(returnGame?'returnGame':g.mode==='adventure'?'worlds':'home',returnGame?'Resume adventure':g.mode==='adventure'?'World map':'Play hub'));
 }
-function storageBytes(){try{return new Blob([localStorage.getItem('mindfinity.v1')||'']).size}catch{return JSON.stringify(state).length}}
 async function refreshRuntimeCache(){
  try{runtimeInfoCache=await readRuntimeAppInfo();if(page==='settings'&&settingsSub==='about')settings()}catch{}
- try{if(typeof caches!=='undefined'){const keys=await caches.keys();let cnt=0;for(const k of keys){const c=await caches.open(k);cnt+=(await c.keys()).length}cachedAssetCount=cnt;if(page==='settings'&&settingsSub==='privacy')settings()}}catch{}
 }
 function settings(sub=settingsSub){
  settingsSub=sub;
@@ -768,8 +766,6 @@ function settings(sub=settingsSub){
   totalDone:total(),
   starsTotal:starCount(),
   runtimeInfo:runtimeInfoCache,
-  storageBytes:storageBytes(),
-  cacheCount:cachedAssetCount,
   isAndroid:runtimeInfoCache.dynamic
  });
 }
@@ -873,25 +869,6 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
  case 'settings':settings(null);refreshRuntimeCache();break;
  case 'setSub':settings(param||null);refreshRuntimeCache();break;
  case 'settingsBack':settings(null);break;
- case 'switchProfile':if(switchLocalProfile(state,param,dateKey(),defaultReduced)){save();music();syncNotifications();toast('Switched profile to '+(state.player?.name||'Explorer')+'.');settings()}break;
- case 'newProfilePrompt':{
-  modal('Create Local Profile','<div class="modalBody"><label class="field">Name (optional)<input id="npName" class="appInput" type="text" maxlength="24" placeholder="Family member or nickname"></label><label class="field">Age group<select id="npAge">'+ageGroups.map(ag=>'<option value="'+ag.id+'">'+ag.label+'</option>').join('')+'</select></label><label class="field">Avatar<select id="npAvatar">'+avatars.map(av=>'<option value="'+av+'">'+av+'</option>').join('')+'</select></label></div>',btn('createProfileDo','Create profile','plus','primary')+btn('resume','Cancel'));
-  break;
- }
- case 'createProfileDo':{
-  const name=$('#npName')?.value||'',ageId=$('#npAge')?.value||'adult',av=$('#npAvatar')?.value||'stars';
-  const ag=ageGroups.find(x=>x.id===ageId)||ageGroups[2];
-  createLocalProfile(state,{name,ageGroup:ag.id,avatar:av,experience:ag.profile==='learner'?'Intermediate':'Beginner',profilePreset:ag.profile},dateKey(),defaultReduced);
-  save();dialog.close();toast('Created profile: '+(state.player?.name||'Explorer'));settings();break;
- }
- case 'deleteProfileConfirm':{
-  const list=state.profiles?.list;
-  const target=(list&&Object.hasOwn(list,param))?list[param]:null;if(!target)break;
-  const pname=target.player?.name||'Explorer';
-  modal('Delete profile?', '<p>Permanently delete local profile <strong>'+esc(pname)+'</strong> and its stars, coins, and streaks? Other profiles stay safe.</p>', btn('deleteProfileDo:'+esc(param),'Delete profile','trash','primary')+btn('resume','Cancel'));
-  break;
- }
- case 'deleteProfileDo':if(deleteLocalProfile(state,param,dateKey(),defaultReduced)){save();dialog.close();toast('Profile deleted.');settings()}else toast('Keep at least one profile or use Delete All Data.');break;
  case 'appearance':{
   state.settings.appearance=param;
   if(param==='light'){state.theme=state.lastLightTheme||'classic'}
@@ -917,10 +894,10 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
  case 'replayOnboardingDo':dialog.close();state.experience=null;onboardStep=0;onboardCelebrating=false;clearTimeout(celebrateTimer);if(state.player){state.player.onboardingDone=false;state.player.tourDone=false}tourStep=0;save();home();break;
  case 'gameplayGuide':modal('Gameplay Controls Guide','<div class="rulesList"><p class="ruleItem"><strong>Number, Word &amp; Logic Grids:</strong> Tap an empty cell, then tap an answer pill. Toggle <em>Notes</em> on Sudoku/Binary boards to jot candidate numbers.</p><p class="ruleItem"><strong>Mazes &amp; Connections:</strong> Drag smoothly with one finger across adjacent squares (or use Arrow keys on desktop).</p><p class="ruleItem"><strong>Swap, Slide &amp; Rotate:</strong> Tap adjacent tiles to slide, tap two tiles to swap, or tap tiles to rotate 90° clockwise.</p><p class="ruleItem ruleShortcut"><strong>Shortcuts:</strong> H = Hint, N = Notes, Z/U = Undo, 1–9 = Answer, Esc = Pause.</p></div>',btn('resume','Got it','check','primary'));break;
  case 'support':{
-  const titles={contact:'Contact Developer',bug:'Report a Bug',puzzle:'Report a Puzzle',feature:'Suggest a Feature'};
+  const titles={contact:'Contact support',bug:'Report a Bug',puzzle:'Report a Puzzle',feature:'Suggest a Feature'};
   if(!Object.hasOwn(titles,param))break;
   const diagObj={version:runtimeInfoCache.version,build:runtimeInfoCache.build,platform:runtimeInfoCache.platform,theme:effectiveTheme(),unlocked:unlocked(),activeMode:mode,viewport:(typeof innerWidth!=='undefined'?innerWidth+'x'+innerHeight:'node')};
-  const emailInfo=appConfig.supportEmail?'Will open email draft to <strong>'+esc(appConfig.supportEmail)+'</strong>.':'<em>Support email is not yet configured in central <code>dist/config.js</code> — you can copy or share your report draft below.</em>';
+  const emailInfo=appConfig.supportEmail?'Will open email draft to <strong>'+esc(appConfig.supportEmail)+'</strong>.':'<em>You can copy or share your report.</em>';
   modal(titles[param]||'Feedback','<div class="modalBody"><label class="field">Your notes<textarea id="fbMsg" class="appInput fbArea" rows="3" maxlength="500" placeholder="Describe what happened or share your idea..."></textarea></label>'+(param==='puzzle'?'<label class="field">Level # or Mechanic<input id="fbLevel" class="appInput" type="text" placeholder="e.g. Level '+(state.last||1)+' or Arrow Alley"></label>':'')+'<label class="setting"><span><strong>Include diagnostic info</strong><small>Only attached if you approve below</small></span><input id="fbDiag" type="checkbox"></label><details class="diagPreview"><summary>Review diagnostic info</summary><pre>'+esc(JSON.stringify(diagObj,null,2))+'</pre></details><small class="muted">'+emailInfo+'</small></div>',btn('sendSupport:'+esc(param),appConfig.supportEmail?'Prepare email':'Copy / Share report','upload','primary')+btn('resume','Cancel'));
   break;
  }
@@ -960,30 +937,11 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   else toast(txt);
   break;
  }
- case 'clearCacheConfirm':modal('Clear offline cache?','<p>Removes cached files ('+cachedAssetCount+' assets). Your saved progress, coins, and profiles are NOT affected. Reload while online to re-cache.</p>',btn('clearCacheDo','Clear cache','restart','primary')+btn('resume','Cancel'));break;
- case 'clearCacheDo':{
-  if(typeof caches!=='undefined')caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))).then(()=>{cachedAssetCount=0;dialog.close();toast('Offline cache cleared.');settings()}).catch(()=>dialog.close());
-  else{dialog.close();toast('Cache storage unavailable in this environment.')}
-  break;
- }
  case 'resetSettingsConfirm':modal('Reset settings to defaults?','<p>Resets appearance, audio, accessibility, notification, and gameplay preferences. All stars, coins, Mind DNA, and profiles stay untouched.</p>',btn('resetSettingsDo','Reset settings','sliders','primary')+btn('resume','Cancel'));break;
  case 'resetSettingsDo':{
   const freshDef=buildDefaultState(dateKey(),defaultReduced);
   state.settings=structuredClone(freshDef.settings);state.theme='classic';state.lastLightTheme='classic';state.lastDarkTheme='midnight';
   save();music();syncNotifications();dialog.close();toast('Settings restored to defaults.');settings();break;
- }
- case 'resetConfirm':modal('Reset profile progress?','<p>Clears stars, coins, streaks, Mind DNA, and unlocked themes for <strong>'+esc(state.player?.name||'this profile')+'</strong>. Your preferences and other local profiles remain safe.</p>',btn('resetProgress','Reset progress','','primary')+btn('resume','Cancel'));break;
- case 'resetProgress':{
-  const freshDef=buildDefaultState(dateKey(),defaultReduced);
-  Object.assign(state,{stars:{},clean:{},coins:0,practice:0,days:{},playedDays:{},workout:{},dna:freshDef.dna,mistakes:{},badges:{},last:1,unlockedThemes:{classic:true},stats:freshDef.stats,session:null,seen:{}});
-  save();dialog.close();toast('Current profile progress reset.');home();break;
- }
- case 'deleteAllConfirm':modal('Delete ALL local data?', '<p><strong>Irreversible action:</strong> Permanently erases ALL local profiles, stars, coins, Mind DNA history, settings, and offline cache from this device.</p>', btn('deleteAllDo','Delete everything','trash','primary')+btn('resume','Cancel'));break;
- case 'deleteAllDo':{
-  try{localStorage.removeItem('mindfinity.v1')}catch{}
-  if(typeof caches!=='undefined')caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))).catch(()=>{});
-  state=migrateState(null,dateKey(),defaultReduced);cachedAssetCount=0;settingsSub=null;
-  save();music();syncNotifications();dialog.close();toast('All local data erased.');home();break;
  }
  case 'mute':state.settings.mute=!state.settings.mute;save();nav();music();if(page==='settings')settings();break;
  case 'continue':{if(!state.experience){const nameEl=$('#playerName');if(nameEl){state.player??={...defaults.player};if(!state.player.nameLocked)state.player.name=nameEl.value.trim().slice(0,24);if(state.player.name)state.player.nameLocked=true}const dobEl=$('#playerDob');if(dobEl?.value){const dAge=ageFromDob(dobEl.value);if(dAge!=null){state.player.dob=dobEl.value;const agId=ageGroupFromAge(dAge);const agObj=ageGroups.find(x=>x.id===agId);if(agObj){state.player.ageGroup=agObj.id;applyProfile(agObj.profile)}}}const profEl=$('#playerProfession');if(profEl?.value)state.player.profession=profEl.value;const favEl=$('#favCategory');if(favEl)state.player.focusWorld=Number(favEl.value)||0;const streakChk=$('#onboardStreakNotif');if(streakChk){state.settings.notifStreakSaver=!!streakChk.checked;if(streakChk.checked)state.settings.notifDaily=true;syncNotifications()}const choice=$('#experience').value;setExperience(state.profile==='kids'||state.profile==='elder'?'Beginner':choice);if(choice==='Skip'&&!state.profile){home();return}if(state.player?.startAt==='category'){const wIdx=Number(state.player.focusWorld)||0;configure('practice',wIdx,0);setup.difficulty=state.experience==='Pro'?3:state.experience==='Intermediate'?2:1;setup.guided=state.experience==='Beginner';begin();return}}level(Math.min(state.last,unlocked()),true);break}
@@ -1106,7 +1064,6 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   break;
  }
  case 'untimed':dialog.close();game.timed=false;resumeClock();activateBoard();break;
- case 'export':{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='mindfinity-progress-'+dateKey()+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);break}
  case 'buyShield':{
   const res=buyStreakShield(state);
   if(!res.ok){
@@ -1147,14 +1104,13 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   }).catch(()=>toast('Could not export result card.'));
   break;
  }
- case 'import':$('#importFile')?.click();break;
  case 'privacy':settings('privacy');break;
  case 'fullscreen':(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast('Fullscreen is unavailable in this window.'));break;
  }}
 
 document.addEventListener('click',ev=>{const el=ev.target.closest('[data-act]');if(el&&!el.disabled){action(el.dataset.act);if(state.settings.music&&!musicTick)music()}});
 document.addEventListener('input',ev=>{if(ev.target.id==='playerName'){state.player??={...defaults.player};if(state.player.nameLocked&&state.player.name)return;state.player.name=ev.target.value.slice(0,24);save()}});
-document.addEventListener('change',ev=>{const el=ev.target;if(el.id==='category'){setup.world=+el.value;setup.mechanic=0;setupScreen()}if(el.id==='mechanic')setup.mechanic=+el.value;if(el.id==='changeExperience'){setExperience(el.value);settings()}if(el.id==='playerName'&&el.value.trim()&&page==='settings'&&!state.player?.nameLocked){state.player.nameLocked=true;save();settings();toast('Profile name saved and locked.')}if(el.id==='playerDob'||el.id==='changeDob'){const age=ageFromDob(el.value);if(el.value&&age==null){toast('Please enter a valid date of birth.');return}state.player??={...defaults.player};state.player.dob=el.value||'';const agId=ageGroupFromAge(age);if(agId&&page!=='settings'){const ag=ageGroups.find(x=>x.id===agId);if(ag){state.player.ageGroup=ag.id;applyProfile(ag.profile)}}save();if(page==='settings')settings();else home()}if(el.id==='playerProfession'||el.id==='changeProfession'){state.player??={...defaults.player};state.player.profession=el.value;save()}if(el.id==='favCategory'||el.id==='changeFocusWorld'){state.player??={...defaults.player};state.player.focusWorld=Number(el.value)||0;save();if(page==='home')home()}if(el.id==='onboardStreakNotif'){state.settings.notifStreakSaver=!!el.checked;if(el.checked)state.settings.notifDaily=true;save();syncNotifications()}if(el.id==='experience'){state.player??={...defaults.player};state.player.pendingExp=el.value;save();home();return}if(el.id==='importFile'&&el.files?.[0]){const file=el.files[0];if(file.size>2*1024*1024){toast('Backup file is too large (max 2 MB).');el.value='';return}const reader=new FileReader();reader.onload=()=>{try{const parsed=sanitizeBackupPayload(JSON.parse(String(reader.result)));if(!parsed)throw Error();state=migrateState(parsed,dateKey(),defaultReduced);save();music();syncNotifications();toast('Progress restored!');settings()}catch{toast('Invalid backup file.')}};reader.readAsText(file);el.value=''}if(el.dataset.setting){const key=el.dataset.setting,val=el.type==='time'?el.value:el.type==='checkbox'?el.checked:+el.value;state.settings[key]=val;if(key==='largeText')state.settings.fontScale=val?Math.max(1.15,state.settings.fontScale||1):1;if(key==='autoSave'&&!val)state.session=null;save();music();nav();if(['notifDaily','notifWorkout','notifStreakSaver','notifTime','quietEnabled','quietStart','quietEnd'].includes(key))syncNotifications(true);if(page==='settings')settings()}});
+document.addEventListener('change',ev=>{const el=ev.target;if(el.id==='category'){setup.world=+el.value;setup.mechanic=0;setupScreen()}if(el.id==='mechanic')setup.mechanic=+el.value;if(el.id==='changeExperience'){setExperience(el.value);settings()}if(el.id==='playerName'&&el.value.trim()&&page==='settings'&&!state.player?.nameLocked){state.player.nameLocked=true;save();settings();toast('Profile name saved and locked.')}if(el.id==='playerDob'||el.id==='changeDob'){const age=ageFromDob(el.value);if(el.value&&age==null){toast('Please enter a valid date of birth.');return}state.player??={...defaults.player};state.player.dob=el.value||'';const agId=ageGroupFromAge(age);if(agId&&page!=='settings'){const ag=ageGroups.find(x=>x.id===agId);if(ag){state.player.ageGroup=ag.id;applyProfile(ag.profile)}}save();if(page==='settings')settings();else home()}if(el.id==='playerProfession'||el.id==='changeProfession'){state.player??={...defaults.player};state.player.profession=el.value;save()}if(el.id==='favCategory'||el.id==='changeFocusWorld'){state.player??={...defaults.player};state.player.focusWorld=Number(el.value)||0;save();if(page==='home')home()}if(el.id==='onboardStreakNotif'){state.settings.notifStreakSaver=!!el.checked;if(el.checked)state.settings.notifDaily=true;save();syncNotifications()}if(el.id==='experience'){state.player??={...defaults.player};state.player.pendingExp=el.value;save();home();return}if(el.dataset.setting){const key=el.dataset.setting,val=el.type==='time'?el.value:el.type==='checkbox'?el.checked:+el.value;state.settings[key]=val;if(key==='largeText')state.settings.fontScale=val?Math.max(1.15,state.settings.fontScale||1):1;if(key==='autoSave'&&!val)state.session=null;save();music();nav();if(['notifDaily','notifWorkout','notifStreakSaver','notifTime','quietEnabled','quietStart','quietEnd'].includes(key))syncNotifications(true);if(page==='settings')settings()}});
 dialog.addEventListener('cancel',ev=>{if(game&&page==='game'){ev.preventDefault();if(game.finished)home();else if(game.timed&&elapsed()>=180000)action('untimed');else action('resume')}});
 document.addEventListener('keydown',ev=>{if(page!=='game'||!game||dialog.open||ev.ctrlKey||ev.metaKey||ev.altKey)return;const p=game.puzzle,b=game.board;if(ev.key==='Escape'){ev.preventDefault();action('pause');return}
  const k=ev.key.toLowerCase();

@@ -235,8 +235,10 @@ api.action('resetSettingsDo');
 assert.equal(api.state.settings.relaxedMode,false);
 assert.equal(api.state.stars[50],keepStar);
 assert(missingReleaseFields().includes('Developer supportEmail'));
+api.action('setSub:privacy');
+assert.doesNotMatch(element('#main').innerHTML,/resetConfirm|deleteAllConfirm|clearCacheConfirm|Restore backup/);
 api.action('resetProgress');
-assert.equal(Object.keys(api.state.stars).length,0);
+assert.equal(api.state.stars[50],keepStar);
 
 // Verify DOB age derivation, 1-time age lock in Settings, locked name, interactive tour & smart streak notifications
 const {sanitizeBackupPayload}=await import('./dist/profiles.js');

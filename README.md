@@ -91,7 +91,7 @@ Implemented in `dist/settings-ui.js` and wired into `dist/app.js` and `dist/styl
 1. **Player Profile (`sub: 'profile'`)**
    - Edit Display Name, Avatar icon (`6` choices), Age Group (`Kids (<13)`, `Teen (13–17)`, `Adult (18–49)`, `Senior (50+)`), Skill Level (`Beginner`, `Intermediate`, `Pro`, `Skip`), and Daily Goal (`1 / 3 / 5` puzzles per day).
    - Displays earned Brain Rank (from *Curious Beginner* up to *Mindfinity Grandmaster*), campaign level progress, star count, and joining date (`joinedAt`).
-   - **Multiple Local Profiles (`dist/profiles.js`):** Create family/guest profiles, switch active profiles instantly (persisting full independent progress, Mind DNA, themes, settings, and coins), or delete extra profiles with confirmation dialogs.
+   - **On-Device Progress (`dist/profiles.js`):** Saves campaign progress, coins, streaks, Mind DNA, and settings locally on the device (`mindfinity.v1`) with schema migration support.
 2. **Preferences (`sub: 'preferences'`)**
    - **Theme Mode:** Light, Dark (`theme-midnight`), or System (follows device OS dark/light preference live).
    - **Board Theme Shop:** Preview and unlock/equip any of the 5 board themes using in-game coins.

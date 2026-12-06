@@ -23,15 +23,15 @@ export const appConfig = {
       notes: [
         '1,200 validated offline puzzles across 12 worlds and 84 mechanics',
         'Personalized 6-axis Mind DNA skill profile & Learn From Mistakes review queue',
-        'Multi-profile local saves, all-ages comfort modes & 5 custom board themes',
-        'Organized 8-section Android Settings hub, local reminders & full backup controls'
+        'On-device progress, all-ages comfort modes & 5 custom board themes',
+        'Organized 8-section Android Settings hub, local reminders and accessibility options'
       ]
     }
   ],
   faqs: [
     ['How do stars, hints, and coins work?', 'Solving cleanly earns 3★ (+5 coins per new best star on campaign levels). The first 3 hints in a puzzle are free; additional hints cost 1 coin while coins are available, and remain accessible even at 0 coins.'],
     ['What is Mind DNA?', 'Mind DNA visualizes your in-game performance across 6 puzzle categories using accuracy, hint independence, star quality, difficulty, and pacing. It is strictly a learning and fun reflection tool—never a medical assessment or IQ score.'],
-    ['How do multiple local profiles work?', 'Create profiles in Settings → Player Profile for family members. Each profile keeps its own campaign progress, coins, streaks, Mind DNA, and settings saved strictly on this device.'],
+    ['Where is my progress saved?', 'Your profile, stars, coins and completed puzzles are saved on this device.'],
     ['Does Mindfinity work completely offline?', 'Yes. All 1,200 campaign levels, procedural generators, solvers, audio tones, and saves work 100% offline with zero accounts or tracking.'],
     ['How do local reminders and quiet hours work?', 'Reminders use native local device notifications (no external push server). If a reminder time falls inside your Quiet Hours window, it automatically shifts to the end of Quiet Hours.']
   ],

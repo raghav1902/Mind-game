@@ -51,7 +51,6 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
   const s = state.settings, pl = state.player || {};
   const done = totalDone, rank = rankTitleFor(done);
   const ageObj = ageGroups.find(a => a.id === pl.ageGroup) || ageGroups[2];
-  const profCount = state.profiles?.order?.length || 1;
   const activeTheme = themes.find(t => t.id === state.theme) || themes[0];
 
   if (!sub) {
@@ -73,13 +72,13 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
     ];
 
     const groups = [
-      ['profile', 'users', '#7048da', 'Player Profile', (pl.name || 'Explorer') + (pl.profession ? ' · ' + pl.profession : '') + ' · ' + ageObj.short + ' · ' + profCount + (profCount === 1 ? ' profile' : ' profiles')],
+      ['profile', 'users', '#7048da', 'Player Profile', (pl.name || 'Explorer') + (pl.profession ? ' · ' + pl.profession : '') + ' · ' + ageObj.short],
       ['preferences', 'sliders', '#0d9488', 'Preferences', appLabel + ' · ' + activeTheme.name + ' · ' + (s.mute ? 'Muted' : 'Audio ' + s.effectsVolume + '%')],
       ['gameplay', 'game', '#2563eb', 'Gameplay', gpParts.join(' · ')],
       ['notifications', 'bell', '#d97706', 'Notifications', notifState],
       ['accessibility', 'eye', '#db2777', 'Accessibility', accParts.length ? accParts.join(' · ') : 'Standard comfort & voice'],
-      ['privacy', 'shield', '#16a34a', 'Privacy & Data', (storageBytes / 1024).toFixed(1) + ' KB local · Backup & policies'],
-      ['help', 'help', '#6366f1', 'Help & Support', 'FAQ, gameplay guide & developer feedback'],
+      ['privacy', 'shield', '#16a34a', 'Privacy & Data', 'Saved progress and privacy policy'],
+      ['help', 'help', '#6366f1', 'Help & Support', 'Guides, questions and puzzle reports'],
       ['about', 'info', '#64748b', 'About', appConfig.appName + ' v' + runtimeInfo.version + ' · ' + appConfig.developerName]
     ];
 
@@ -105,31 +104,12 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
   }
 
   if (sub === 'profile') {
-    const order = state.profiles?.order || ['p1'];
-    const list = state.profiles?.list || {};
-    const profileCards = order.map(id => {
-      const snap = id === state.profiles?.activeId ? state : (list[id] || {});
-      const pName = snap.player?.name || 'Explorer';
-      const pAge = (ageGroups.find(a => a.id === snap.player?.ageGroup) || ageGroups[2]).short;
-      const pDone = Object.keys(snap.stars || {}).length;
-      const pStars = Object.values(snap.stars || {}).reduce((a, b) => a + b, 0);
-      const isActive = id === state.profiles?.activeId;
-      return '<div class="profItem ' + (isActive ? 'on' : '') + '">' +
-        '<span class="avatarBadge">' + icon(snap.player?.avatar || 'stars') + '</span>' +
-        '<div class="grow"><strong>' + esc(pName) + (isActive ? ' <em class="tagMini">Active</em>' : '') + '</strong>' +
-        '<small class="meta">' + esc(pAge) + ' · ' + esc(rankTitleFor(pDone)) + ' · ★ ' + pStars + ' · Joined ' + esc(snap.player?.joinedAt || '') + '</small></div>' +
-        '<div class="row">' +
-          (!isActive ? '<button class="secondary compactBtn" data-act="switchProfile:' + esc(id) + '">Switch</button>' : '') +
-          (order.length > 1 ? '<button class="iconBtn dangerBtn" data-act="deleteProfileConfirm:' + esc(id) + '" aria-label="Delete profile ' + esc(pName) + '">' + icon('trash') + '</button>' : '') +
-        '</div></div>';
-    }).join('');
-
     const focusOptions = categories.map((c, i) => '<option value="' + i + '" ' + ((pl.focusWorld ?? 0) === i ? 'selected' : '') + '>' + esc(c) + '</option>').join('');
     const ageButtons = ageGroups.map(ag =>
       '<button class="segBtn ' + (pl.ageGroup === ag.id ? 'on' : '') + '" data-act="age:' + ag.id + '" ' + (pl.ageGroupChanged ? 'disabled' : '') + '>' + esc(ag.label) + '</button>'
     ).join('');
     const nameBlock = (pl.nameLocked && pl.name)
-      ? '<label class="field"><span class="spread"><span>Display name</span><em class="lockPill">' + icon('lock') + ' Locked</em></span><input id="playerName" class="appInput lockedInput" type="text" value="' + esc(pl.name) + '" readonly aria-readonly="true"><small class="muted">Name is permanently set after onboarding. Add a New Profile below for another player.</small></label>'
+      ? '<label class="field"><span class="spread"><span>Display name</span><em class="lockPill">' + icon('lock') + ' Locked</em></span><input id="playerName" class="appInput lockedInput" type="text" value="' + esc(pl.name) + '" readonly aria-readonly="true"><small class="muted">Name is permanently set after onboarding.</small></label>'
       : '<label class="field">Display name<input id="playerName" class="appInput" type="text" maxlength="24" placeholder="Explorer" value="' + esc(pl.name) + '"><small class="muted">Locked once onboarding or profile naming is confirmed.</small></label>';
 
     return '<div class="settings">' +
@@ -139,7 +119,6 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
         '<small class="meta">' + esc(rank) + (pl.profession ? ' · ' + esc(pl.profession) : '') + (derivedAge != null ? ' · Age ' + derivedAge : '') + ' · ' + done + ' / 1,200 levels · Joined ' + esc(pl.joinedAt || '') + '</small></div>' +
       '</div>' +
       '<section class="settingsGroup"><h2>Edit Current Profile</h2><div class="panel">' +
-        '<div class="field">Avatar<div class="avatarRow" role="group" aria-label="Choose avatar">' + avatars.map(av => '<button class="avatarBtn ' + (pl.avatar === av ? 'on' : '') + '" data-act="avatar:' + av + '" aria-label="Avatar ' + av + '">' + icon(av) + '</button>').join('') + '</div></div>' +
         nameBlock +
         (pl.dob
           ? '<div class="kvRow"><span>Date of birth</span><strong>' + esc(pl.dob) + (derivedAge != null ? ' (' + derivedAge + ' yrs)' : '') + '</strong></div>'
@@ -150,9 +129,7 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
         '<label class="field">Skill level<select id="changeExperience" class="appSelect">' + experienceOptions(state.experience || 'Beginner') + '</select></label>' +
         '<div class="field">Daily goal<div class="seg threeCol">' + [1, 3, 5].map(g => btn('goal:' + g, g + ' / day', '', pl.dailyGoal === g ? 'on' : '')).join('') + '</div></div>' +
       '</div></section>' +
-      '<section class="settingsGroup"><div class="spread"><h2>Local Profiles (' + order.length + ')</h2>' + btn('newProfilePrompt', 'New profile', 'plus', 'secondary compactBtn') + '</div>' +
-        '<div class="panel profList">' + profileCards + '<small class="muted">Profiles are stored offline on this device. At least one active profile is kept unless you delete all local data.</small></div>' +
-      '</section></div>';
+      '</div>';
   }
 
   if (sub === 'preferences') {
@@ -162,7 +139,6 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
       return '<article class="themeCard ' + (equipped ? 'on' : '') + '"><div class="themeSwatches">' + t.preview.map(c => '<i style="background:' + c + '"></i>').join('') + '</div><h3>' + t.name + '</h3><p>' + t.desc + '</p>' + btn('theme:' + t.id, label, equipped ? 'check' : owned ? '' : 'coin', equipped ? 'primary' : 'secondary') + '</article>';
     }).join('') + '</div>';
 
-    const scaleOpts = [[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'XL']];
     return '<div class="settings">' +
       '<section class="settingsGroup"><h2>Appearance</h2><div class="panel">' +
         '<div class="field">Theme mode<div class="seg threeCol">' +
@@ -170,8 +146,6 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
           btn('appearance:dark', 'Dark', 'moon', s.appearance === 'dark' ? 'on' : '') +
           btn('appearance:system', 'System', 'sliders', s.appearance === 'system' ? 'on' : '') +
         '</div><small class="muted">System mode follows your device light or dark theme automatically.</small></div>' +
-        '<div class="field">Font size<div class="seg fourCol">' + scaleOpts.map(([val, lbl]) => btn('fontScale:' + val, lbl, '', Math.abs((s.fontScale || 1) - val) < 0.03 ? 'on' : '')).join('') + '</div></div>' +
-        swRow(s, 'reduced', 'Reduced animations', 'Disable motion transitions across screens and splash') +
       '</div></section>' +
       '<section class="settingsGroup"><h2>Board Themes</h2><div class="panel">' + themeShop + '</div></section>' +
       '<section class="settingsGroup"><h2>Audio &amp; Haptics</h2><div class="panel">' +
@@ -189,7 +163,7 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
     return '<div class="settings">' +
       '<section class="settingsGroup"><h2>Difficulty &amp; Pacing</h2><div class="panel">' +
         swRow(s, 'adaptiveDifficulty', 'Adaptive difficulty', 'Automatically balances Endless & Brain Workout difficulty using Mind DNA & recent mistakes') +
-        swRow(s, 'relaxedMode', 'Relaxed gameplay', 'Play Endless & Workout at your own pace with countdown timers off') +
+        swRow(s, 'relaxedMode', 'Relaxed gameplay', 'Turn off countdown timers in Endless mode') +
         swRow(s, 'showTimer', 'Show countdown timer', 'Display the clock during timed Endless sessions') +
       '</div></section>' +
       '<section class="settingsGroup"><h2>Board Assistance</h2><div class="panel">' +
@@ -203,7 +177,7 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
       '<section class="settingsGroup"><h2>Session &amp; Display</h2><div class="panel">' +
         swRow(s, 'autoSave', 'Auto-save & resume', 'Save mid-puzzle board moves locally so you can resume anytime') +
         (state.session ? '<div class="setting"><span><strong>Saved puzzle in progress</strong><small>Level ' + esc(state.session.id) + '</small></span>' + btn('clearSession', 'Discard saved board', 'trash', 'secondary compactBtn') + '</div>' : '') +
-        swRow(s, 'keepAwake', 'Keep screen awake', wakeSupport ? 'Prevents screen dimming while solving puzzles' : 'Active where device Wake Lock is supported') +
+        (wakeSupport ? swRow(s, 'keepAwake', 'Keep screen awake', 'Keep the display on while solving a puzzle') : '') +
       '</div></section></div>';
   }
 
@@ -239,6 +213,7 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
   }
 
   if (sub === 'accessibility') {
+    const scaleOpts = [[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'XL']];
     const cvOpts = [['none', 'Standard'], ['deut', 'Red-Green Aid'], ['trit', 'Blue-Yellow Aid']];
     return '<div class="settings">' +
       '<section class="settingsGroup"><h2>All-Ages Comfort Presets</h2><div class="panel">' +
@@ -250,7 +225,8 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
         '<small class="muted">' + (state.profile ? esc(profiles[state.profile].desc) : 'Presets configure large text, voice read-aloud, larger touch targets, and relaxed pacing automatically.') + '</small>' +
       '</div></section>' +
       '<section class="settingsGroup"><h2>Vision &amp; Touch</h2><div class="panel">' +
-        swRow(s, 'largeText', 'Large text', 'Increases base interface and puzzle clue typography') +
+        '<div class="field">Font size<div class="seg fourCol">' + scaleOpts.map(([val, lbl]) => btn('fontScale:' + val, lbl, '', Math.abs((s.fontScale || 1) - val) < 0.03 ? 'on' : '')).join('') + '</div></div>' +
+        swRow(s, 'reduced', 'Reduced animations', 'Disable motion transitions across screens and splash') +
         swRow(s, 'largeTargets', 'Larger touch targets', 'Expands tiles, choice pills, and tool buttons to 50px+ height') +
         swRow(s, 'high', 'High contrast', 'Stronger borders and deeper muted text contrast') +
         swRow(s, 'symbols', 'Distinct tile lettering', 'Bold bordered color tokens for clearer symbol separation') +
@@ -264,38 +240,21 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
   }
 
   if (sub === 'privacy') {
-    const kb = (storageBytes / 1024).toFixed(1);
     const permRows = appConfig.permissionsAudit.map(p => '<li><strong>' + esc(p.name) + '</strong> (' + esc(p.status) + '): ' + esc(p.note) + '</li>').join('');
     const licRows = appConfig.openSourceLicenses.map(l => '<li><strong>' + esc(l.name) + '</strong> (' + esc(l.license) + ') · ' + esc(l.author) + '</li>').join('');
 
     return '<div class="settings">' +
-      '<section class="settingsGroup"><h2>Local Storage Overview</h2><div class="panel">' +
-        '<div class="storageGrid">' +
-          '<div class="stBox"><small>Save Data</small><strong>' + kb + ' KB</strong></div>' +
-          '<div class="stBox"><small>Local Profiles</small><strong>' + profCount + '</strong></div>' +
-          '<div class="stBox"><small>Cached Assets</small><strong>' + cacheCount + ' files</strong></div>' +
-        '</div>' +
-        '<small class="muted">All saves stay locally in WebView storage (<code>mindfinity.v1</code>). Android manifest currently declares <code>android:allowBackup="true"</code> (standard OS backup if turned on in device settings). Mindfinity uses zero ads, zero analytics, and zero external accounts.</small>' +
-      '</div></section>' +
-      '<section class="settingsGroup"><h2>Backup &amp; Restore</h2><div class="panel">' +
-        '<div class="actions">' + btn('export', 'Export JSON backup', 'save', 'primary') + btn('import', 'Restore backup', 'upload') + '</div>' +
-        '<input type="file" id="importFile" accept=".json,application/json" hidden>' +
-        '<small class="muted">Supports both legacy single-profile exports and multi-profile Mindfinity backups safely.</small>' +
-      '</div></section>' +
       '<section class="settingsGroup"><h2>Legal, Safety &amp; Transparency</h2><div class="panel legalAcc">' +
         '<details><summary>Privacy Policy</summary><p>Mindfinity processes and stores all puzzle saves, Mind DNA telemetry, reminders, and profile settings strictly on your device. No personal information is transmitted to servers.</p><p><a href="' + appConfig.privacyPolicyPath + '" target="_blank" rel="noopener">Open full standalone Privacy Policy</a></p></details>' +
         '<details><summary>Children’s Privacy</summary><p>Designed safely for all ages including Under-13 / Kids mode: zero behavioral ads, zero third-party SDKs, zero analytics, and zero external links inside puzzle screens.</p></details>' +
-        '<details><summary>Terms of Use</summary><p>Provided offline for personal educational and recreational brain training. Local backups are user-managed; clearing browser/app storage permanently erases unsaved progress.</p></details>' +
+        '<details><summary>Terms of Use</summary><p>Provided offline for personal educational and recreational brain training. Clearing app storage erases progress saved on this device.</p></details>' +
         '<details><summary>Learning Disclaimer</summary><p>Mind DNA scores, ranks, and skill trends measure in-game puzzle accuracy, hint usage, difficulty, and pacing only. Mindfinity is not a medical device, diagnostic assessment, or clinical IQ test.</p></details>' +
         '<details><summary>Permissions Explained (Audited Manifest)</summary><ul class="cleanList">' + permRows + '</ul></details>' +
         '<details><summary>Open Source Licences</summary><ul class="cleanList">' + licRows + '</ul></details>' +
       '</div></section>' +
-      '<section class="settingsGroup"><h2>Storage &amp; Data Controls</h2><div class="panel">' +
+      '<section class="settingsGroup"><h2>Settings defaults</h2><div class="panel">' +
         '<div class="dangerList">' +
-          btn('clearCacheConfirm', 'Clear offline cache (' + cacheCount + ' files)', 'restart') +
           btn('resetSettingsConfirm', 'Reset settings to defaults', 'sliders') +
-          btn('resetConfirm', 'Reset current profile progress', 'undo') +
-          btn('deleteAllConfirm', 'Delete ALL local data & profiles', 'trash', 'secondary dangerOutline') +
         '</div>' +
       '</div></section></div>';
   }
@@ -308,10 +267,10 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
         btn('gameplayGuide', 'Gameplay controls & shortcuts', 'book') +
       '</div></section>' +
       '<section class="settingsGroup"><h2>Help Centre &amp; FAQ</h2><div class="panel legalAcc">' + faqHtml + '</div></section>' +
-      '<section class="settingsGroup"><h2>Feedback &amp; Developer Support</h2><div class="panel">' +
+      '<section class="settingsGroup"><h2>Feedback and support</h2><div class="panel">' +
         '<p class="muted" style="margin:0;font-size:.86rem">Diagnostic details (app version, theme, viewport, and unlocked count — no personal name) are previewed and attached only if you explicitly approve them.</p>' +
         '<div class="actionList">' +
-          actionRow('support:contact', 'Contact developer', 'users', 'General feedback or account-free questions') +
+          (appConfig.supportEmail ? actionRow('support:contact', 'Email support', 'users', appConfig.supportEmail) : '') +
           actionRow('support:bug', 'Report a bug', 'shield', 'Share UI glitches or audio/display issues') +
           actionRow('support:puzzle', 'Report a puzzle', 'flag', 'Flag an unclear clue or difficulty spike') +
         '</div>' +
