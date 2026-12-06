@@ -1,19 +1,20 @@
 import {dnaSkills,ensureDna,analyzeDna,renderDnaRadar,strengthReason,topMistakes} from './dna.js';
 import {appConfig,missingReleaseFields,readRuntimeAppInfo} from './config.js';
-import {showRewardedAd,shouldTriggerInterstitial,showInterstitialAd,STORE_PACKS,applyStorePack,HINT_AD_REWARD} from './ads.js';
+import {showRewardedAd,shouldTriggerInterstitial,showInterstitialAd,STORE_PACKS,applyStorePack,HINT_AD_REWARD,isBillingConfigured} from './ads.js';
 import {buildDefaultState,migrateState,syncActiveIntoRegistry,rankTitleFor,ageGroups,profiles,ageFromDob,ageGroupFromAge,effectiveReminderTime,applyProfilePreset} from './profiles.js';
 import {renderSettingsView,subpageTitles,professionOptions} from './settings-ui.js';
 import {buildNotificationPlan} from './notifications.js';
 import {streakInfo,reconcileStreakShields,buyStreakShield,canRecoverStreak,SHIELD_COST,MAX_SHIELDS} from './streak.js';
 import {ruleText,equalJumpExample} from './rules.js';
-import {supportsNotes,nextHole,computeElapsed,createGameSession,buildSessionSnapshot,computeHint,applyBoardMove,completeGame,sampleSolution} from './controller.js';
+import {MAX_MISTAKES,supportsNotes,nextHole,computeElapsed,createGameSession,buildSessionSnapshot,computeHint,applyBoardMove,completeGame,sampleSolution} from './controller.js';
 import {worlds,categories,tints,worldIcons,icon} from './ui.js';
 import {mechanics,fresh,hash,levelPlan} from './engine.js';
+import {dailyPuzzle,workoutPuzzle,endlessSpecial} from './expert.js';
 const $=s=>document.querySelector(s), main=$('#main'),dialog=$('#dialog');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const btn=(a,t,i='',c='secondary')=>'<button class="'+c+'" data-act="'+a+'">'+(i?icon(i):'')+t+'</button>';
 const themes=[
- {id:'classic',name:'Classic Light',cost:0,preview:['#f9f9fc','#7048da','#d5efdf'],desc:'Crisp studio white and lavender.'},
+ {id:'classic',name:'Classic Light',cost:0,preview:['#f2f4f7','#2648c7','#d5efdf'],desc:'Crisp white cards on neutral gray.'},
  {id:'mint',name:'Pastel Mint',cost:25,preview:['#f1faf5','#1b8a60','#c6edd9'],desc:'Calm sage greens and fresh mint.'},
  {id:'paper',name:'Warm Paper',cost:25,preview:['#fbf6ec','#b45309','#fde6bd'],desc:'Cozy cream notebook contrast.'},
  {id:'midnight',name:'Midnight Dark',cost:40,preview:['#161523','#8b6cf6','#254a3a'],desc:'Low-glare night mode for dark rooms.'},
@@ -27,8 +28,9 @@ let state=migrateState(null,dateKey(),defaultReduced);
 try{const old=JSON.parse(localStorage.getItem('mindfinity.v1')||'{}');state=migrateState(old,dateKey(),defaultReduced)}catch{}
 const initialShieldsUsed=reconcileStreakShields(state,dateKey());
 if(initialShieldsUsed>0){try{localStorage.setItem('mindfinity.v1',JSON.stringify(state))}catch{}}
-let page='home',settingsSub=null,world=0,mapFilter=-1,mode='adventure',game=null,returnGame=null,setup={world:0,mechanic:0,difficulty:1,timed:false,guided:true},campaign=[],audioCtx,musicTick,melody=0,flashes=0,toastTimeout,storageOK=true,dnaShowBaseline=false,wakeLockRef=null,wrongFlash=false,wrongTimer=null,tourStep=0,onboardStep=0,onboardCelebrating=false,celebrateTimer=null;
-let runtimeInfoCache={name:appConfig.appName,id:appConfig.packageId,version:appConfig.fallbackVersion,build:appConfig.fallbackBuild,platform:'Web / PWA',dynamic:false},lastWinSummary=null,pendingInterstitial=false,interstitialAbort=null;
+let page='home',settingsSub=null,world=0,mapFilter=-1,mode='adventure',game=null,returnGame=null,setup={world:0,mechanic:0,difficulty:1,timed:false,guided:true},campaign=[],audioCtx,homeMusic,flashes=0,toastTimeout,storageOK=true,dnaShowBaseline=false,wakeLockRef=null,wrongFlash=false,wrongTimer=null,tourStep=0,onboardStep=0,onboardCelebrating=false,celebrateTimer=null;
+let runtimeInfoCache={name:appConfig.appName,id:appConfig.packageId,version:appConfig.fallbackVersion,build:appConfig.fallbackBuild,platform:'Web / PWA',dynamic:false},lastWinSummary=null,pendingInterstitial=false,interstitialAbort=null,parentalGate=null;
+const isKidsMode=()=>state.profile==='kids'||state.player?.ageGroup==='kids';
 const total=()=>Object.keys(state.stars).length,unlocked=()=>Math.min(1200,total()+1),starCount=()=>Object.values(state.stars).reduce((a,b)=>a+b,0);
 const completeIn=w=>Object.keys(state.stars).filter(i=>Math.floor((i-1)/100)===w).length;
 function save(){try{syncActiveIntoRegistry(state,dateKey(),defaultReduced);localStorage.setItem('mindfinity.v1',JSON.stringify(state));storageOK=true}catch{storageOK=false;toast('Browser storage is full. Export your progress in Settings.')}style()}
@@ -40,8 +42,11 @@ function effectiveTheme(){
  const sysDark=matchMedia('(prefers-color-scheme: dark)').matches;
  const darkWanted=app==='dark'||(app==='system'&&sysDark);
  if(darkWanted){
-  if(state.theme==='midnight'||state.theme==='neon')return state.theme;
-  return state.lastDarkTheme||'midnight';
+  if((state.theme==='midnight'||state.theme==='neon')&&state.unlockedThemes?.[state.theme])return state.theme;
+  if(state.lastDarkTheme&&state.unlockedThemes?.[state.lastDarkTheme])return state.lastDarkTheme;
+  if(state.unlockedThemes?.midnight)return 'midnight';
+  if(state.unlockedThemes?.neon)return 'neon';
+  return state.unlockedThemes?.[state.theme]?state.theme:'classic';
  }
  if(app==='light'&&(state.theme==='midnight'||state.theme==='neon'))return state.lastLightTheme||'classic';
  if(app==='system'&&!sysDark&&(state.theme==='midnight'||state.theme==='neon'))return state.lastLightTheme||'classic';
@@ -64,7 +69,7 @@ function buildAppNotifPlan(now=new Date()){
  return buildNotificationPlan({
   state,
   todaySolved:!!state.playedDays?.[dateKey(now)],
-  streakCount:streakInfo(state.playedDays,dateKey(now)).current,
+  streakCount:streakInfo(state.playedDays,dateKey(now),state.shieldedDays).current,
   focusName:categories[focusIdx]||categories[0],
   hardestMech:hardest?mechanics[hardest.world]?.[hardest.mechanic]||'':'',
   rank:rankTitleFor(total()),
@@ -107,7 +112,7 @@ function style(){
  document.body.classList.toggle('inOnboarding',page==='home'&&(needsOnboarding()||onboardCelebrating));
  document.documentElement?.style?.setProperty?.('--fontScale',String(s.fontScale||(s.largeText?1.15:1)));
  for(const t of themes)document.body.classList.toggle('theme-'+t.id,eff===t.id);
- $('meta[name="theme-color"]')?.setAttribute?.('content',statusColors[eff]||'#7048da');
+ $('meta[name="theme-color"]')?.setAttribute?.('content',statusColors[eff]||'#2648c7');
  const st=capPlugins()?.StatusBar;
  if(st){const dark=eff==='midnight'||eff==='neon';st.setStyle({style:dark?'DARK':'LIGHT'}).catch(()=>{});st.setBackgroundColor({color:statusColors[eff]||'#ffffff'}).catch(()=>{})}
  syncWakeLock();
@@ -123,8 +128,37 @@ function vibrate(pattern){if(!state.settings.haptics)return;const hap=capPlugins
 const worldRoots=[261.6,293.7,329.6,349.2,392.0,440.0,493.9,523.3,587.3,659.3];
 const scaleRatios=[1,9/8,5/4,3/2,5/3,2];
 function worldTone(step=0,len=.08,type='sine'){const root=worldRoots[(game?.world??0)%worldRoots.length];tone(root*scaleRatios[Math.abs(step)%scaleRatios.length],len,type)}
-function tone(f=420,length=.07,type='sine',music=false){const s=state.settings;if(s.mute||!(music?s.music:s.effects))return;try{audioCtx??=new AudioContext();if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});const now=audioCtx.currentTime,peak=Math.max(.00011,(music?s.musicVolume:s.effectsVolume)*.0008),o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(peak,now+.012);g.gain.exponentialRampToValueAtTime(.0001,now+length);o.connect(g).connect(audioCtx.destination);o.start(now);o.stop(now+length);if(!music&&type==='sine'&&f>=220){const h=audioCtx.createOscillator(),hg=audioCtx.createGain();h.type='triangle';h.frequency.value=f*2;hg.gain.setValueAtTime(.0001,now);hg.gain.exponentialRampToValueAtTime(Math.max(.00011,peak*.22),now+.01);hg.gain.exponentialRampToValueAtTime(.0001,now+Math.min(length,.12));h.connect(hg).connect(audioCtx.destination);h.start(now);h.stop(now+Math.min(length,.12))}}catch{}}
-function music(){clearInterval(musicTick);musicTick=null;if(state.settings.music&&!state.settings.mute)musicTick=setInterval(()=>{if(!document.hidden)tone([261.6,329.6,392,523.3,440,349.2,293.7,392][melody++%8],1.4,'sine',true)},1100)}
+let tapNoiseBuf=null;
+function clickTransient(now,gainVal,freq=1200,dur=.014){
+ if(!audioCtx)return;
+ if(!tapNoiseBuf){
+  const len=Math.floor(audioCtx.sampleRate*.02);
+  tapNoiseBuf=audioCtx.createBuffer(1,len,audioCtx.sampleRate);
+  const ch=tapNoiseBuf.getChannelData(0);
+  for(let i=0;i<len;i++)ch[i]=(Math.random()*2-1)*Math.exp(-i/(len*.28));
+ }
+ const src=audioCtx.createBufferSource(),bp=audioCtx.createBiquadFilter(),ng=audioCtx.createGain();
+ src.buffer=tapNoiseBuf;bp.type='bandpass';bp.frequency.value=freq;bp.Q.value=1.8;
+ ng.gain.setValueAtTime(gainVal,now);ng.gain.exponentialRampToValueAtTime(.0001,now+dur);
+ src.connect(bp).connect(ng).connect(audioCtx.destination);src.start(now);src.stop(now+dur);
+}
+function tone(f=420,length=.07,type='sine',music=false){const s=state.settings;if(s.mute||!(music?s.music:s.effects))return;try{audioCtx??=new AudioContext();if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});const now=audioCtx.currentTime,peak=Math.max(.00011,(music?s.musicVolume:s.effectsVolume)*.00085),flt=audioCtx.createBiquadFilter();flt.type='lowpass';flt.frequency.value=type==='triangle'?420:1750;flt.connect(audioCtx.destination);if(!music)clickTransient(now,peak*.35,1400,.012);const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.setValueAtTime(f*1.015,now);o.frequency.exponentialRampToValueAtTime(Math.max(40,f),now+.025);g.gain.setValueAtTime(.0001,now);g.gain.linearRampToValueAtTime(peak,now+.005);g.gain.exponentialRampToValueAtTime(.0001,now+length);o.connect(g).connect(flt);o.start(now);o.stop(now+length)}catch{}}
+function uiTap(){const s=state.settings;vibrate(6);if(s.mute||!s.effects)return;try{audioCtx??=new AudioContext();if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});const now=audioCtx.currentTime,peak=Math.max(.00011,s.effectsVolume*.00038);clickTransient(now,peak*.6,1100,.014);const o=audioCtx.createOscillator(),g=audioCtx.createGain(),flt=audioCtx.createBiquadFilter();flt.type='lowpass';flt.frequency.value=800;o.type='sine';o.frequency.setValueAtTime(210,now);o.frequency.exponentialRampToValueAtTime(105,now+.02);g.gain.setValueAtTime(.0001,now);g.gain.linearRampToValueAtTime(peak*.7,now+.003);g.gain.exponentialRampToValueAtTime(.0001,now+.022);o.connect(g).connect(flt).connect(audioCtx.destination);o.start(now);o.stop(now+.024)}catch{}}
+function errThud(){const s=state.settings;if(s.mute||!s.effects)return;try{audioCtx??=new AudioContext();if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});const now=audioCtx.currentTime,peak=Math.max(.00011,s.effectsVolume*.00075);clickTransient(now,peak*.45,420,.018);const o=audioCtx.createOscillator(),g=audioCtx.createGain(),flt=audioCtx.createBiquadFilter();flt.type='lowpass';flt.frequency.value=320;o.type='triangle';o.frequency.setValueAtTime(125,now);o.frequency.exponentialRampToValueAtTime(68,now+.11);g.gain.setValueAtTime(.0001,now);g.gain.linearRampToValueAtTime(peak,now+.006);g.gain.exponentialRampToValueAtTime(.0001,now+.12);o.connect(g).connect(flt).connect(audioCtx.destination);o.start(now);o.stop(now+.125)}catch{}}
+function music(){
+ const {music:enabled,mute,musicVolume}=state.settings;
+ if(needsOnboarding()||onboardCelebrating||document.hidden||!enabled||mute||musicVolume<=0){
+  homeMusic?.pause();
+  return;
+ }
+ if(typeof Audio==='undefined')return;
+ if(!homeMusic){
+  homeMusic=new Audio('./tide-pool.ogg');
+  homeMusic.loop=true;
+ }
+ homeMusic.volume=(musicVolume/100)*(page==='game'?.5:1);
+ if(homeMusic.paused)homeMusic.play().catch(()=>{});
+}
 const experiences=['Beginner','Intermediate','Pro','Skip'],expText=["I'm new to brain puzzles.","I have played puzzle games before.","I love challenging brain puzzles.","Let me explore on my own."];
 const experienceOptions=(current,includeBlank=false)=>(includeBlank?'<option value="" '+(!current?'selected':'')+'>Select skill level…</option>':'')+experiences.map((x)=>'<option value="'+x+'" '+(current===x?'selected':'')+'>'+x+'</option>').join('');
 function setExperience(value){state.experience=value;state.settings.tutorial=value!=='Pro'&&value!=='Skip';save()}
@@ -133,13 +167,13 @@ const badges=[
  ['Three in a Row','Finish a puzzle on three consecutive days.',3,()=>playStreak().best,'calendar',25],
  ['Weekly Regular','Finish a puzzle on seven consecutive days.',7,()=>playStreak().best,'calendar',50],
  ['Monthly Master','Reach a 30-day play streak.',30,()=>playStreak().best,'crown',100],
- ['First Step','Complete your first campaign level.',1,total,'flag'],['Curious Mind','Solve ten practice puzzles.',10,()=>state.practice,'bulb'],['Perfect Start','Earn ten three-star ratings.',10,()=>Object.values(state.stars).filter(x=>x===3).length,'stars'],['Number Ninja','Complete Number Kingdom.',100,()=>completeIn(0),'castle'],['Memory Master','Complete Memory Forest.',100,()=>completeIn(4),'tree'],['Word Wizard','Complete Word Meadow.',100,()=>completeIn(10),'book'],['Focus Master','Complete Focus Peak.',100,()=>completeIn(11),'clock'],['No Help Needed','Solve ten campaign levels without hints.',10,()=>Object.keys(state.clean).length,'bulb'],['Halfway Hero','Complete 600 campaign levels.',600,total,'award'],['Puzzle Legend','Finish all twelve worlds.',1200,total,'map'],['Mastermind','Earn every campaign star.',3600,starCount,'crown']];
+ ['First Step','Finish your first campaign level.',1,total,'flag'],['Practice Regular','Solve 10 practice puzzles.',10,()=>state.practice,'bulb'],['Perfect Start','Earn 10 three-star ratings.',10,()=>Object.values(state.stars).filter(x=>x===3).length,'stars'],['Numbers Clear','Complete all 100 Numbers levels.',100,()=>completeIn(0),'castle'],['Recall Clear','Complete all 100 Recall levels.',100,()=>completeIn(4),'tree'],['Lexicon Clear','Complete all 100 Lexicon levels.',100,()=>completeIn(10),'book'],['Focus Clear','Complete all 100 Focus levels.',100,()=>completeIn(11),'clock'],['No Help Needed','Solve 10 campaign levels without hints.',10,()=>Object.keys(state.clean).length,'bulb'],['Halfway There','Complete 600 campaign levels.',600,total,'award'],['All Worlds Clear','Finish all 12 worlds.',1200,total,'map'],['Mastermind','Earn every campaign star.',3600,starCount,'crown']];
 function nav(){
  const tab=page==='worlds'?'worlds':page==='achievements'?'achievements':page==='settings'?'settings':(page==='setup'&&mode==='daily')?'daily':'home';
  $('nav').innerHTML=[['home','Play','game'],['worlds','Worlds','map'],['daily','Daily','calendar'],['achievements','Progress','award'],['settings','Settings','gear']].map(([a,t,i])=>btn(a,t,i,tab===a?'active':'')).join('');
  const bw=$('.brandWrap');
  if(page==='game'&&game){
-  const label=game.id?'Level '+game.id:game.mode==='workout'?'Workout '+(game.workoutStep+1)+'/3':modeName(game.mode);
+  const label=game.id?'Level '+game.id:game.mechanic==='expert'?'Expert Cross Sums':game.mode==='workout'?'Workout '+(game.workoutStep+1)+'/3':game.mode==='endless'?'Endless · Round '+endlessRound:game.mode==='daily'?'Daily · '+dateKey().slice(5):modeName(game.mode);
   if(bw)bw.innerHTML=btn('back','','back','iconBtn')+'<span class="topTitle">'+esc(label)+'</span>';
   $('.tools').innerHTML=(game.timed&&state.settings.showTimer?'<span id="timer" class="pill">'+timeText()+'</span>':'')+(state.settings.tts?tool('speak','Read puzzle aloud','sound'):'')+tool('rules','Puzzle rules','book')+tool('pause','Pause game','pause');
  }else if(page==='setup'&&mode!=='daily'){
@@ -157,7 +191,7 @@ function nav(){
  }
 }
 function tool(a,label,i){return '<button class="iconBtn" data-act="'+a+'" title="'+label+'" aria-label="'+label+'">'+icon(i)+'</button>'}
-function screen(name){page=name;flashes++;if(name!=='game'&&main.dataset)main.dataset.gameSig='';if(name!=='settings')settingsSub=null;style();nav();window.scrollTo(0,0);if(dialog.open)dialog.close()}
+function screen(name){page=name;music();flashes++;if(name!=='game'&&main.dataset)main.dataset.gameSig='';if(name!=='settings')settingsSub=null;style();nav();window.scrollTo(0,0);if(dialog.open)dialog.close()}
 function stats(){return '<div class="stats"><span class="pill" title="Total stars">'+icon('star')+starCount()+'</span><button class="pill pillBtn" data-act="openStore" title="Open Store · '+state.coins+' coins" aria-label="Open Mindfinity Store, '+state.coins+' coins">'+icon('coin')+state.coins+'</button></div>'}
 function todayWorkout(){const k=dateKey();return state.workout?.[k]||{done:0,bonus:false}}
 function needsOnboarding(){
@@ -169,7 +203,7 @@ function captureOnboardingInputs(){
  const nameEl=$('#playerName');
  if(nameEl&&typeof nameEl.value==='string'&&!(state.player.nameLocked&&state.player.name))state.player.name=nameEl.value.trim().slice(0,24);
  const dobEl=$('#playerDob');
- if(dobEl?.value){
+ if(dobEl?.value&&dobEl.value!==state.player.dob){
   const dAge=ageFromDob(dobEl.value);
   if(dAge!=null){
    state.player.dob=dobEl.value;
@@ -193,10 +227,8 @@ function validateOnboardingStep(step){
  const pl=state.player||defaults.player;
  if(step===0){
   if((pl.name||'').trim().length<2)return markFieldError('#playerName','Please enter your name (at least 2 characters).');
- }else if(step===1){
-  if(!(pl.profession||'').trim())return markFieldError('#playerProfession','Please select your profession / stage.');
  }else if(step===2){
-  if(!(pl.pendingExp||'').trim())return markFieldError('#experience','Please select your skill level to calibrate.');
+  if(!(pl.pendingExp||'').trim())return markFieldError('#experience','Please choose a skill level.');
  }
  return true;
 }
@@ -211,7 +243,6 @@ function completeOnboardingWizard(){
  tone(523,.1);setTimeout(()=>tone(659,.12),90);setTimeout(()=>tone(784,.22),180);vibrate([12,24,18]);
  home();
  clearTimeout(celebrateTimer);
- if(!state.settings.reduced)celebrateTimer=setTimeout(()=>{if(onboardCelebrating)action('onbEnterHub')},2400);
 }
  function home(){screen('home');game=null;returnGame=null;const id=Math.min(state.last,unlocked()),w=Math.floor((id-1)/100),newbie=needsOnboarding();
   const pl=state.player||defaults.player,todayCount=state.dailySolved?.[dateKey()]||0,goalTarget=pl.dailyGoal||3,goalPct=Math.min(100,Math.round(100*todayCount/goalTarget));
@@ -222,7 +253,7 @@ function completeOnboardingWizard(){
    const displayName=esc(pl.name||'Explorer');
    const focusName=esc(categories[favIdx]);
    const expLbl=esc(state.experience||'Beginner');
-   main.innerHTML='<section id="onboardCelebrate" class="wizardCelebrate" aria-live="polite"><div class="celebAura"><span class="celebRing r1"></span><span class="celebRing r2"></span><div class="celebBadge"><img src="./icon.svg" alt=""></div></div><span class="badge">'+icon('stars')+'Profile Configured</span><h2>Welcome, '+displayName+'</h2><p class="lead">Everything is calibrated for your cognitive training space.</p><ul class="celebSteps"><li class="c1">'+icon('check')+'<span>'+ageLbl+' comfort'+(pl.profession?' · '+esc(pl.profession):'')+' calibrated</span></li><li class="c2">'+icon('check')+'<span>'+focusName+' · '+expLbl+' track ready</span></li><li class="c3">'+icon('check')+'<span>Interactive workspace tour ready</span></li></ul><div class="wizardActions single">'+btn('onbEnterHub',pl.startAt==='category'?'Continue · '+esc(categories[favIdx].split(' ')[0]):'Enter Mindfinity','play','primary')+'</div></section>';
+   main.innerHTML='<section id="onboardCelebrate" class="wizardCelebrate" aria-live="polite"><div class="celebIcon"><img src="./icon.svg" alt=""></div><h2>Ready, '+displayName+'</h2><p class="lead">'+ageLbl+' · '+focusName+' · '+expLbl+'</p><div class="wizardActions single">'+btn('onbEnterHub',pl.startAt==='category'?'Play '+esc(worlds[favIdx]):'Start playing','play','primary')+'</div></section>';
    return;
   }
   if(newbie){
@@ -233,56 +264,60 @@ function completeOnboardingWizard(){
    const ageObj=ageGroups.find(a=>a.id===pl.ageGroup)||ageGroups[2];
    let stepBody='';
    if(step===0){
-    const avatarStrip='<div class="avatarRow" role="group" aria-label="Choose avatar">'+avatars.map(av=>'<button class="avatarBtn '+(pl.avatar===av?'on':'')+'" data-act="avatar:'+av+'" aria-label="Avatar '+av+'">'+icon(av)+'</button>').join('')+'</div>';
     const nameField=(pl.nameLocked&&pl.name)
      ?'<div class="onboardField"><span class="fieldLabel">Your name (locked)</span><input id="playerName" class="appInput lockedInput" type="text" value="'+esc(pl.name)+'" readonly aria-label="Your name"></div>'
-     :'<label class="onboardField"><span class="fieldLabel">Your name</span><input id="playerName" class="appInput" type="text" maxlength="24" placeholder="Enter your name" value="'+esc(pl.name)+'" aria-label="Your name"><small class="fieldHint">Once confirmed, your profile name locks to keep your journey yours.</small></label>';
-    const dobField='<label class="onboardField"><span class="spread"><span class="fieldLabel">Date of birth</span>'+(derived!=null?'<em class="ageBadge">'+(derived)+' yrs · '+esc(ageObj.short)+'</em>':'')+'</span><input id="playerDob" class="appInput" type="date" max="'+dateKey()+'" value="'+esc(pl.dob||'')+'" aria-label="Date of birth"></label>';
-    const ageRow='<div class="onboardField"><span class="spread"><span class="fieldLabel">Age level</span><small class="fieldHint">Update once later in Settings</small></span><div class="ageGrid" role="group" aria-label="Select age group">'+ageGroups.map(ag=>'<button class="segBtn '+(pl.ageGroup===ag.id?'on':'')+'" data-act="age:'+ag.id+'">'+ag.label+'</button>').join('')+'</div></div>';
-    stepBody='<h2>Create your profile</h2><p>Choose an emblem, your display name, and age details for tailored comfort.</p>'+avatarStrip+nameField+dobField+ageRow;
+     :'<label class="onboardField"><span class="fieldLabel">Your name</span><input id="playerName" class="appInput" type="text" maxlength="24" placeholder="Enter your name" value="'+esc(pl.name)+'" aria-label="Your name"><small class="fieldHint">Saved locally on this device.</small></label>';
+    const dobField='<label class="onboardField"><span class="spread"><span class="fieldLabel">Birth date (optional)</span>'+(derived!=null?'<em class="ageBadge">'+(derived)+' yrs · '+esc(ageObj.short)+'</em>':'')+'</span><input id="playerDob" class="appInput" type="date" max="'+dateKey()+'" value="'+esc(pl.dob||'')+'" aria-label="Date of birth"></label>';
+    const ageRow='<div class="onboardField"><span class="spread"><span class="fieldLabel">Age group</span><small class="fieldHint">Update once later in Settings</small></span><div class="ageGrid" role="group" aria-label="Select age group">'+ageGroups.map(ag=>'<button class="segBtn '+(pl.ageGroup===ag.id?'on':'')+'" data-act="age:'+ag.id+'">'+ag.label+'</button>').join('')+'</div></div>';
+    stepBody='<h2>Your profile</h2><p>Enter your name and age group.</p>'+nameField+dobField+ageRow;
    }else if(step===1){
-    const profField='<label class="onboardField"><span class="fieldLabel">Profession / Stage</span><select id="playerProfession" class="appSelect" aria-label="Profession">'+professionOptions(pl.profession||'')+'</select></label>';
-    const favField='<label class="onboardField"><span class="fieldLabel">Best or favorite category</span><select id="favCategory" class="appSelect" aria-label="Favorite puzzle category">'+categories.map((c,i)=>'<option value="'+i+'" '+(favIdx===i?'selected':'')+'>'+esc(c)+' ('+esc(worlds[i])+')</option>').join('')+'</select></label>';
+    const profField='<label class="onboardField"><span class="fieldLabel">Background (optional)</span><select id="playerProfession" class="appSelect" aria-label="Profession">'+professionOptions(pl.profession||'')+'</select></label>';
+    const favField='<label class="onboardField"><span class="fieldLabel">Favorite type</span><select id="favCategory" class="appSelect" aria-label="Favorite puzzle category">'+categories.map((c,i)=>'<option value="'+i+'" '+(favIdx===i?'selected':'')+'>'+esc(c)+' ('+esc(worlds[i])+')</option>').join('')+'</select></label>';
     const goalRow='<div class="onboardField"><span class="fieldLabel">Daily goal</span><div class="goalRow" role="group" aria-label="Daily puzzle goal">'+[1,3,5].map(g=>'<button class="segBtn '+(goalTarget===g?'on':'')+'" data-act="goal:'+g+'">'+g+'/day</button>').join('')+'</div></div>';
-    stepBody='<h2>Personalize your routine</h2><p>Select your background, favorite puzzle domain, and daily target.</p>'+profField+favField+goalRow;
+    stepBody='<h2>Preferences</h2><p>Pick your favorite puzzle type and daily goal.</p>'+profField+favField+goalRow;
    }else if(step===2){
-    const startPathRow='<div class="onboardField"><span class="fieldLabel">Where to start</span><div class="seg twoCol">'+btn('startAt:campaign','Campaign Level 1','',startAt==='campaign'?'on':'')+btn('startAt:category','Focus Category','',startAt==='category'?'on':'')+'</div><small id="startSummary" class="fieldHint">'+(startAt==='category'?'Opens '+esc(categories[favIdx])+' tuned to '+esc(expSelVal)+' challenge.':'Starts at Level 1'+(expSelVal==='Beginner'?' with friendly beginner pacing.':' and adapts as you progress.'))+'</small></div>';
-    stepBody='<h2>Calibrate difficulty</h2><p>New solvers begin smoothly with guided hints; experienced players can raise the pace.</p><label class="onboardField"><span class="fieldLabel">Skill level</span><select id="experience" class="appSelect" aria-label="Puzzle experience">'+experienceOptions(expSelVal,true)+'</select></label>'+startPathRow;
+    const startPathRow='<div class="onboardField"><span class="fieldLabel">Start at</span><div class="seg twoCol">'+btn('startAt:campaign','Campaign Level 1','',startAt==='campaign'?'on':'')+btn('startAt:category','Focus Category','',startAt==='category'?'on':'')+'</div><small id="startSummary" class="fieldHint">'+(startAt==='category'?'Opens '+esc(worlds[favIdx])+' in Practice mode.':'Starts at Campaign Level 1.')+'</small></div>';
+    stepBody='<h2>Difficulty</h2><p>Start with guided hints or jump straight into harder boards.</p><label class="onboardField"><span class="fieldLabel">Skill level</span><select id="experience" class="appSelect" aria-label="Puzzle experience">'+experienceOptions(expSelVal,true)+'</select></label>'+startPathRow;
    }else{
-    const summary='<div class="wizardSummary"><div class="kvRow"><span>Name</span><strong>'+esc(pl.name||'Explorer')+'</strong></div><div class="kvRow"><span>Age level</span><strong>'+esc(ageObj.label)+(derived!=null?' ('+derived+' yrs)':'')+'</strong></div>'+(pl.profession?'<div class="kvRow"><span>Profession</span><strong>'+esc(pl.profession)+'</strong></div>':'')+'<div class="kvRow"><span>Favorite category</span><strong>'+esc(categories[favIdx])+'</strong></div><div class="kvRow"><span>Starting path</span><strong>'+esc(expSelVal)+' · '+(startAt==='category'?'Focus Category':'Campaign Level 1')+'</strong></div></div>';
-    const streakOpt='<label class="onboardCheck"><input id="onboardStreakNotif" type="checkbox" '+(state.settings.notifStreakSaver?'checked':'')+'><span><strong>Smart Streak Saver</strong><small>Evening alert before midnight if today’s puzzle isn’t done yet</small></span></label>';
-    stepBody='<h2>Ready to begin</h2><p>Review your preferences and turn on optional evening streak protection.</p>'+summary+streakOpt;
+    const summary='<div class="wizardSummary"><div class="kvRow"><span>Name</span><strong>'+esc(pl.name||'Explorer')+'</strong></div><div class="kvRow"><span>Age group</span><strong>'+esc(ageObj.label)+(derived!=null?' ('+derived+' yrs)':'')+'</strong></div>'+(pl.profession?'<div class="kvRow"><span>Background</span><strong>'+esc(pl.profession)+'</strong></div>':'')+'<div class="kvRow"><span>Favorite</span><strong>'+esc(categories[favIdx])+'</strong></div><div class="kvRow"><span>Start</span><strong>'+esc(expSelVal)+' · '+(startAt==='category'?'Focus Category':'Level 1')+'</strong></div></div>';
+    const streakOpt='<label class="onboardCheck"><input id="onboardStreakNotif" type="checkbox" '+(state.settings.notifStreakSaver?'checked':'')+'><span><strong>Evening streak reminder</strong><small>Notify before midnight if you haven’t played today</small></span></label>';
+    stepBody='<h2>All set</h2><p>Check your choices below before starting.</p>'+summary+streakOpt;
    }
-   const footerBtns=(step>0?btn('onbPrev','Back','','secondary'):'')+(step<3?btn('onbNext','Next','right','primary'):btn('onbFinish','Complete & Launch','stars','primary'));
-   main.innerHTML='<section id="onboardWizard" class="wizardCard"><div class="wizardHead"><div class="spread"><span class="badge">'+icon('flag')+'Setup</span><small class="meta">Step '+(step+1)+' of 4</small></div><div class="wizardProgress"><i style="width:'+((step+1)*25)+'%"></i></div></div><div class="wizardStepPane" key="'+step+'">'+stepBody+'</div><div class="wizardActions '+(step===0?'single':'')+'">'+footerBtns+'</div></section>';
+   const footerBtns=(step>0?btn('onbPrev','Back','','secondary'):'')+(step<3?btn('onbNext','Next','right','primary'):btn('onbFinish','Finish setup','','primary'));
+   main.innerHTML='<section id="onboardWizard" class="wizardCard"><div class="wizardHead"><div class="spread"><span class="eyebrow">Setup</span><small class="meta">Step '+(step+1)+' of 4</small></div><div class="wizardProgress"><i style="width:'+((step+1)*25)+'%"></i></div></div><div class="wizardStepPane" key="'+step+'">'+stepBody+'</div><div class="wizardActions '+(step===0?'single':'')+'">'+footerBtns+'</div></section>';
    return;
   }
   const greeting='Hi, '+esc(pl.name||'Explorer');
-  const circ=100.5,ringOff=(circ*(1-goalPct/100)).toFixed(1);
   const rankLbl=rankTitleFor(total());
-  const subMeta=[pl.profession||rankLbl,todayCount>=goalTarget?'Daily goal met':null].filter(Boolean).join(' · ');
+  const goalTxt=todayCount+' / '+goalTarget+' today';
   const tourCard=pl.tourDone?'':tourMarkup();
   const spot=()=>'';
-  const goalCard='<section class="goalBar'+spot('goal')+'"><div class="avatarBadge">'+icon(pl.avatar||'stars')+'</div><div class="grow"><div class="spread"><strong>'+greeting+'</strong><small class="goalMeta">'+esc(subMeta)+'</small></div><div class="progress"><i style="width:'+goalPct+'%"></i></div></div><div class="goalRight" title="Daily goal '+todayCount+' of '+goalTarget+'"><svg class="goalRing" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" class="ringBg"/><circle cx="20" cy="20" r="16" class="ringFg" stroke-dasharray="'+circ+'" stroke-dashoffset="'+ringOff+'"/></svg><span class="goalNum">'+todayCount+'/'+goalTarget+'</span></div>'+(prof?'<button class="profileChip" data-act="settings" title="Open Settings">'+esc(prof.short)+'</button>':'')+'</section>';
-  const woNames=['Memory','Words','Logic'];
-  const woDots='<div class="workoutDots" aria-hidden="true">'+woNames.map((n,i)=>'<span class="woDot '+(i<wo.done?'done':i===wo.done&&wo.done<3?'next':'')+'">'+(i<wo.done?icon('check'):'<b>'+(i+1)+'.</b>')+n+'</span>').join('')+'</div>';
-  const workoutCard='<section class="workoutCard"><div class="grow"><div class="row woBadges"><span class="badge">'+icon('stars')+'5-Min Brain Walk</span><span class="coinTag">'+icon('coin')+'+30</span></div><h3>'+(wo.done>=3?'Workout complete':'Daily Workout · '+wo.done+' / 3')+'</h3><p>'+(wo.done>=3?'Today’s 3-pillar session is complete — replay anytime.':'Three quick rounds across Memory, Words & Logic')+'</p>'+woDots+'</div>'+btn('workout',wo.done>=3?'Replay':wo.done>0?'Continue ('+wo.done+'/3)':'Start','play','primary')+'</section>';
+  const homeTop='<div class="homeTop'+spot('goal')+'"><div class="homeGreet"><strong>'+greeting+'</strong><span class="goalMeta">'+goalTxt+(todayCount>=goalTarget?' · Goal met':'')+'</span></div>'+(prof?'<button class="subtle compactBtn" data-act="settings">'+esc(prof.short)+'</button>':'<span class="goalMeta">'+esc(pl.profession||rankLbl)+'</span>')+'</div>';
   const wDone=completeIn(w),wStarsHome=Object.entries(state.stars).filter(([i])=>Math.floor((i-1)/100)===w).reduce((s,[,v])=>s+v,0);
   const favNouns=['Numbers','Patterns','Sudoku','Logic','Memory','Shapes','Links','Mazes','Sorting','Mastermind','Words','Focus'];
-  const favCta=btn('practiceSkill:'+favIdx,'Practice '+(favNouns[favIdx]||'Focus'),'bulb','secondary');
+  const favCta=btn('practiceSkill:'+favIdx,'Practice '+(favNouns[favIdx]||'Focus'),'','secondary');
   const masteredW=worlds.filter((_,i)=>completeIn(i)===100).length,totalPct=Math.round(100*total()/1200);
-  main.innerHTML=tourCard+goalCard+'<section class="hero compactHero'+spot('hero')+'" style="--tint:'+tints[w]+'"><div class="heroOrb" aria-hidden="true">'+icon(worldIcons[w])+'</div><div class="heroCopy"><div class="heroTop"><span class="badge">'+icon('flag')+'World '+(w+1)+' of 12</span><small class="meta">Level '+id+' / 1,200</small></div><h2>'+worlds[w]+'</h2><div class="heroProg"><div class="spread"><small>'+wDone+' / 100 levels</small><small>★ '+wStarsHome+' / 300</small></div><div class="progress"><i style="width:'+wDone+'%"></i></div></div><div class="heroActions">'+btn('continue',total()||state.session?'Continue playing':'Start Level 1','play','primary heroPrimary')+'<div class="heroDual">'+favCta+btn('expert','Expert Sums','','secondary')+'</div></div></div></section>'+workoutCard+'<section class="modes"><div class="sectionHead"><h2>Quick modes</h2><span class="meta">Pick a training style</span></div><div class="cards">'+[['practice','Practice','Guided or solo drills across 84 mechanics.','#e1f2e8','#bfdbcd'],['daily','Daily','One curated puzzle each day · +25 coins.','#fff0db','#ead5b8'],['endless','Endless','Continuous mixed runs — timed or relaxed.','#e4edfc','#c8d6ee']].map(([key,title,desc,bg,dot])=>'<button class="modeCard" data-act="'+key+'"><div class="cardArt" style="--tint:'+bg+';--dot:'+dot+'"><img src="./art/'+key+'.svg" alt=""></div><div class="cardBody"><h3>'+title+'</h3><p>'+desc+'</p><span class="go">'+icon('right')+'</span></div></button>').join('')+'</div></section>'+streakPanel().replace('<section class="streakStrip"','<section class="streakStrip'+spot('streak')+'"')+'<section class="journey'+spot('settings')+'"><div class="sectionHead"><h2>Your adventure</h2><span class="meta">'+masteredW+' / 12 worlds</span></div><div class="journeyPanel"><span class="worldIcon" style="background:'+tints[w]+'">'+icon('map')+'</span><div class="grow"><div class="spread"><strong>All 12 Worlds</strong><small>'+total()+' / 1,200 levels</small></div><div class="progress"><i style="width:'+totalPct+'%"></i></div></div>'+btn('worlds','Explore','right')+'</div></section>';
+  const woSub=wo.done>=3?'Complete · replay anytime':'Round '+(wo.done+1)+' of 3 · +30 coins';
+  const quickGrid='<section class="modes"><div class="gameGrid">'
+   +'<button class="modeCard" data-act="daily"><div class="tileThumb" style="background:#fff0db"><img src="./art/daily.svg" alt=""></div><div class="tileBody"><strong>Daily</strong><span>One puzzle a day · +25 coins</span></div></button>'
+   +'<button class="modeCard" data-act="workout"><div class="tileThumb" style="background:#eaeffc"><img src="./art/workout.svg" alt=""></div><div class="tileBody"><strong>Workout</strong><span>'+woSub+'</span></div></button>'
+   +'<button class="modeCard" data-act="practice"><div class="tileThumb" style="background:#e1f2e8"><img src="./art/practice.svg" alt=""></div><div class="tileBody"><strong>Practice</strong><span>84 types · guided or solo</span></div></button>'
+   +'<button class="modeCard" data-act="endless"><div class="tileThumb" style="background:#e4edfc"><img src="./art/endless.svg" alt=""></div><div class="tileBody"><strong>Endless</strong><span>Mixed · timed or relaxed</span></div></button>'
+   +'</div></section>';
+  const journeyRow='<section class="journey'+spot('settings')+'"><button class="journeyRow" data-act="worlds"><div class="grow"><div class="spread"><strong>All 12 Worlds</strong><small class="meta">'+total()+' / 1,200 · '+masteredW+' mastered</small></div><div class="progress"><i style="width:'+totalPct+'%"></i></div></div>'+icon('right')+'</button></section>';
+  main.innerHTML=tourCard+homeTop+'<section class="hero compactHero'+spot('hero')+'" style="--tint:'+tints[w]+'"><div class="heroCopy"><div class="heroTop"><span class="eyebrow">World '+(w+1)+' of 12 · Level '+id+' / 1,200</span></div><h2>'+worlds[w]+'</h2><div class="heroProg"><div class="spread"><small>'+wDone+' / 100 levels</small><small>★ '+wStarsHome+' / 300</small></div><div class="progress"><i style="width:'+wDone+'%"></i></div></div><div class="heroActions">'+btn('continue',total()||state.session?'Continue playing':'Start Level 1','play','primary heroPrimary')+'<div class="heroDual">'+favCta+btn('expert','Expert Sums','','secondary')+'</div></div></div></section>'+quickGrid+streakPanel().replace('<section class="streakStrip"','<section class="streakStrip'+spot('streak')+'"')+journeyRow;
   if(!pl.tourDone)positionTour(true);
 }
 const tourStops=[
- {selector:'.heroCopy [data-act="continue"]',title:'Start your campaign',body:'Play your next campaign stage cleanly to earn up to 3★ and unlock new worlds.'},
- {selector:'.heroCopy [data-act="expert"]',title:'Challenge Expert Sums',body:'Tackle high-precision Cross Sums grids where every row and column must balance cleanly.'},
- {selector:'.modeCard[data-act="practice"]',title:'Focused Practice mode',body:'Train any mechanic untimed with guided next-step breakdowns and unlimited hints.'},
- {selector:'nav [data-act="achievements"]',title:'Track your Mind DNA',body:'Open Progress to inspect your 6-axis cognitive profile, rank badges, and mistake reviews.'}
+ {selector:'.heroCopy [data-act="continue"]',title:'Start Campaign',body:'Play through 1,200 levels across 12 puzzle worlds.'},
+ {selector:'.modeCard[data-act="daily"]',title:'Daily Challenge',body:'One daily-only puzzle each day to build your streak.'},
+ {selector:'.modeCard[data-act="practice"]',title:'Practice Mode',body:'Play any puzzle type untimed with unlimited hints.'},
+ {selector:'nav [data-act="achievements"]',title:'Progress',body:'Check your rank, skill breakdown, and tricky puzzles.'}
 ];
 function tourMarkup(){
  const stop=tourStops[tourStep];
- return '<aside id="appTour" class="tourCoach" aria-labelledby="tourHeading"><div class="spread"><small>Quick tour · '+(tourStep+1)+'/4</small>'+btn('tourFinish','Skip tour','','subtle compactBtn')+'</div><h3 id="tourHeading" tabindex="-1">'+stop.title+'</h3><p>'+stop.body+'</p><div class="actions">'+(tourStep?btn('tourPrev','Back','','secondary compactBtn'):'')+btn(tourStep===3?'tourFinish':'tourNext',tourStep===3?'Done':'Next','','primary compactBtn')+'</div></aside><div id="tourRing" aria-hidden="true"></div>';
+ const dots='<span class="tourStepRow"><span class="tourDots" aria-hidden="true">'+tourStops.map((_,i)=>'<i class="'+(i===tourStep?'on':'')+'"></i>').join('')+'</span><small class="meta">'+(tourStep+1)+'/4</small></span>';
+ return '<aside id="appTour" class="tourCoach" aria-labelledby="tourHeading"><div class="spread">'+dots+btn('tourFinish','Skip','','subtle compactBtn')+'</div><h3 id="tourHeading" tabindex="-1">'+stop.title+'</h3><p>'+stop.body+'</p><div class="actions">'+(tourStep?btn('tourPrev','Back','','secondary compactBtn'):'')+btn(tourStep===3?'tourFinish':'tourNext',tourStep===3?'Done':'Next','','primary compactBtn')+'</div></aside><div id="tourRing" aria-hidden="true"></div>';
 }
 function positionTour(reveal=false){
  const card=document.getElementById?.('appTour');
@@ -291,11 +326,15 @@ function positionTour(reveal=false){
  if(!target||!ring)return;
  if(reveal && !target.closest('nav'))target.scrollIntoView({block:'center',behavior:'instant'});
  const r=target.getBoundingClientRect(),h=card.offsetHeight,w=card.offsetWidth;
- const above=r.top>innerHeight-r.bottom;
- const top=above?r.top-h-10:r.bottom+10;
- card.style.top=Math.max(6,Math.min(innerHeight-h-6,top))+'px';
- card.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';
- Object.assign(ring.style,{left:(r.left-3)+'px',top:(r.top-3)+'px',width:(r.width+6)+'px',height:(r.height+6)+'px'});
+ const topFloor=Math.max(8,(document.querySelector('header')?.getBoundingClientRect?.().bottom||0)+8);
+ const navEl=document.querySelector('nav.tabBar');
+ const botCeil=Math.min(innerHeight-8,(navEl&&!target.closest('nav')?navEl.getBoundingClientRect().top-8:innerHeight-8));
+ const preferAbove=r.top-topFloor>botCeil-r.bottom;
+ const rawTop=preferAbove?r.top-h-12:r.bottom+12;
+ const maxTop=Math.max(topFloor,botCeil-h);
+ card.style.top=Math.max(topFloor,Math.min(maxTop,rawTop))+'px';
+ card.style.left=Math.max(10,Math.min(innerWidth-w-10,r.left+r.width/2-w/2))+'px';
+ Object.assign(ring.style,{left:(r.left-4)+'px',top:(r.top-4)+'px',width:(r.width+8)+'px',height:(r.height+8)+'px'});
  if(reveal)card.querySelector('h3').focus({preventScroll:true});
 }
 function changeTour(delta){
@@ -383,9 +422,9 @@ function streakPanel(){
    return '<li aria-label="'+key+(played?', completed':shielded?', protected by Streak Shield':', no completion')+'"><span>'+label+'</span><b class="'+cls+'">'+mark+'</b></li>';
  }).join('');
  const shieldBtn=shields>=MAX_SHIELDS
-   ?'<span class="shieldBadge full">'+icon('shield')+' '+shields+'/'+MAX_SHIELDS+' Shields Max</span>'
-   :'<button class="secondary shieldBuyBtn" data-act="buyShield">'+icon('shield')+' Buy Shield ('+SHIELD_COST+' '+icon('coin')+')</button>';
- return '<section class="streakStrip" aria-label="Daily play streak"><div class="streakCopy"><h2>'+current+'-day streak</h2><p>'+(today?'Today’s streak goal is complete. Return tomorrow to extend it.':'Solve one puzzle in any mode today to '+(current?'extend':'start')+' your streak.')+'</p><div class="streakMetaRow"><small>Personal best · '+best+' days</small><span class="shieldBadge">'+icon('shield')+' '+shields+'/'+MAX_SHIELDS+' Shields</span>'+shieldBtn+recoverBtn+'</div></div><ul>'+cells+'</ul></section>';
+   ?'<small>'+shields+'/'+MAX_SHIELDS+' shields max</small>'
+   :'<button class="secondary shieldBuyBtn" data-act="buyShield">Buy shield ('+SHIELD_COST+' coins)</button>';
+ return '<section class="streakStrip" aria-label="Daily play streak"><div class="streakCopy"><h2>'+current+'-day streak</h2><p>'+(today?'Today’s puzzle is done. Come back tomorrow to keep your streak.':'Finish one puzzle today to '+(current?'extend':'start')+' your streak.')+'</p><div class="streakMetaRow"><small>Best · '+best+' days</small><small>'+shields+'/'+MAX_SHIELDS+' shields</small>'+shieldBtn+recoverBtn+'</div></div><ul>'+cells+'</ul></section>';
 }
 function formatDuration(sec){if(!sec)return '0m';const h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=sec%60;return h?h+'h '+m+'m':m?m+'m '+s+'s':s+'s'}
 function statsDashboard(){
@@ -401,16 +440,16 @@ function statsDashboard(){
   ['Total play time',formatDuration(st.totalTime||0),'Across solved boards','game'],
   ['Best streak',playStreak().best+' days','Daily consistency','calendar']
  ];
- return '<section class="statsDash"><h2>Player statistics</h2><div class="statsGrid">'+cards.map(([label,val,sub,ic])=>'<div class="statCard"><div class="statHead"><small>'+label+'</small><span class="statIco">'+icon(ic)+'</span></div><strong>'+val+'</strong><span>'+sub+'</span></div>').join('')+'</div></section>';
+ return '<section class="statsDash"><h2>Stats</h2><div class="statsGrid">'+cards.map(([label,val,sub])=>'<div class="statCard"><small>'+label+'</small><strong>'+val+'</strong><span>'+sub+'</span></div>').join('')+'</div></section>';
 }
 function skillProfile(){
  const dna=analyzeDna(state);
- return '<section class="skillsCard"><h2>Brain skills</h2><div class="skillList">'+dna.items.map(s=>{
+ return '<section class="skillsCard"><h2>Skills</h2><div class="skillList">'+dna.items.map(s=>{
   const maxStars=s.worlds.length*300;
   const earnedStars=s.worlds.reduce((sum,w)=>sum+Object.entries(state.stars).filter(([i])=>Math.floor((i-1)/100)===w).reduce((a,[,v])=>a+v,0),0);
   const pct=Math.max(0,Math.min(100,Math.round(100*earnedStars/maxStars)));
-  const dnaPill=s.score?'<span class="dnaMini">DNA '+s.score+'</span>':'';
-  return '<div class="skillRow"><div class="spread"><span class="skillName"><i class="skillDot" style="color:'+s.color+';background:'+s.color+'1a">'+icon(s.icon)+'</i><strong>'+s.name+'</strong></span><small>'+dnaPill+'★ '+earnedStars+' / '+maxStars+'</small></div><div class="progress"><i style="width:'+pct+'%;background:'+s.color+'"></i></div></div>';
+  const dnaTxt=s.score?'DNA '+s.score+' · ':'';
+  return '<div class="skillRow"><div class="spread"><strong>'+s.name+'</strong><small class="skillSub">'+dnaTxt+'★ '+earnedStars+' / '+maxStars+'</small></div><div class="progress"><i style="width:'+pct+'%;background:'+s.color+'"></i></div></div>';
  }).join('')+'</div></section>';
 }
 function mindDnaCard(){
@@ -421,31 +460,53 @@ function mindDnaCard(){
  const deltaText=dna.deltas.length
   ?dna.deltas.slice(0,3).map(d=>'<span class="dnaDelta '+(d.delta>0?'up':'down')+'">'+(d.delta>0?'▲ +':'▼ ')+d.delta+' '+d.short+'</span>').join('')
   :'<span class="muted">'+(dna.calibrated?'Keep solving daily & practice rounds to track your trend over time.':'Solve puzzles across more categories to sharpen your 6-axis Mind DNA.')+'</span>';
- const topHtml='<div class="dnaBox good"><small>Top strength</small><strong>'+(top?top.name:'Keep exploring')+'</strong><span>'+(top?top.score+'/100 · '+strengthReason(top):'Finish a puzzle to highlight strengths')+'</span></div>';
- const focusHtml='<div class="dnaBox focus"><small>'+(focus.score?'Next focus':'Unexplored area')+'</small><strong>'+focus.name+'</strong><span>'+(focus.score?'Index '+focus.score+'/100 · Room to grow':'0 solved · Try a starter round')+'</span>'+btn('practiceSkill:'+focus.worlds[0],'Practice '+focus.short,'play','secondary dnaCta')+'</div>';
+ const topHtml='<div class="dnaBox good"><small>Strongest</small><strong>'+(top?top.name:'Keep playing')+'</strong><span>'+(top?top.score+'/100 · '+strengthReason(top):'Solve a puzzle to see strengths')+'</span></div>';
+ const focusHtml='<div class="dnaBox focus"><small>'+(focus.score?'Focus next':'Unplayed')+'</small><strong>'+focus.name+'</strong><span>'+(focus.score?focus.score+'/100 · Room to improve':'Not played yet')+'</span>'+btn('practiceSkill:'+focus.worlds[0],'Practice '+focus.short,'play','secondary dnaCta')+'</div>';
  const mistakes=topMistakes(state,3);
- const reviewHtml=mistakes.length?'<div class="dnaReview"><div class="spread"><small>Learn from mistakes</small>'+btn('reviewMistake:'+mistakes[0].world+':'+mistakes[0].mechanic,'Fix tricky ('+mistakes.length+')','bulb','secondary dnaCta')+'</div><div class="mistakeChips">'+mistakes.map(m=>'<button class="mistakeChip" data-act="reviewMistake:'+m.world+':'+m.mechanic+'">'+esc(mechanics[m.world][m.mechanic])+'</button>').join('')+'</div></div>':'';
- return '<section class="dnaCard"><div class="spread"><div><small class="meta">Personal Skill Profile</small><h2>Mind DNA</h2></div><div class="row"><span class="badge">'+icon('stars')+calLabel+'</span>'+trendToggle+'</div></div><div class="dnaChartWrap">'+renderDnaRadar(dna,dnaShowBaseline)+legend+'</div><div class="dnaInsights">'+topHtml+focusHtml+'</div>'+reviewHtml+'<div class="dnaTrend"><small>Progress over time</small><div class="dnaDeltaRow">'+deltaText+'</div></div><p class="dnaNote">Built from your in-game accuracy, hint use, difficulty and pace — for fun and learning only, not an IQ or clinical test.</p></section>';
+ const reviewHtml=mistakes.length?'<div class="dnaReview"><div class="spread"><small>Tricky puzzles</small>'+btn('reviewMistake:'+mistakes[0].world+':'+mistakes[0].mechanic,'Practice ('+mistakes.length+')','bulb','secondary dnaCta')+'</div><div class="mistakeChips">'+mistakes.map(m=>'<button class="mistakeChip" data-act="reviewMistake:'+m.world+':'+m.mechanic+'">'+esc(mechanics[m.world][m.mechanic])+'</button>').join('')+'</div></div>':'';
+ return '<section class="dnaCard"><div class="spread"><div><span class="eyebrow">Overview</span><h2>Skill Breakdown</h2></div><div class="row"><small class="meta">'+calLabel+'</small>'+trendToggle+'</div></div><div class="dnaChartWrap">'+renderDnaRadar(dna,dnaShowBaseline)+legend+'</div><div class="dnaInsights">'+topHtml+focusHtml+'</div>'+reviewHtml+'<div class="dnaTrend"><small>Recent change</small><div class="dnaDeltaRow">'+deltaText+'</div></div><p class="dnaNote">Based on your recent accuracy, hints, and pace.</p></section>';
 }
 function rankBanner(earnedCount,badgeTotal){
  const done=total(),stars=starCount(),pct=Math.round(100*done/1200);
- const rank=done>=900?'Mindfinity Grandmaster':done>=500?'Logic Architect':done>=200?'Pattern Scholar':done>=50?'Puzzle Explorer':'Curious Beginner';
- return '<section class="rankHero"><div class="rankTop"><span class="rankEmblem">'+icon(done>=200?'crown':'stars')+'</span><div class="grow"><small class="meta">Brain Rank</small><h2>'+rank+'</h2></div><span class="badge">'+earnedCount+' / '+badgeTotal+' badges</span></div><div class="rankMetrics"><div><strong>'+done+'</strong><small>/ 1,200 levels</small></div><div><strong>'+stars+'</strong><small>/ 3,600 ★</small></div><div><strong>'+state.coins+'</strong><small>Coins</small></div></div><div class="progress"><i style="width:'+pct+'%"></i></div></section>';
+ const stars3=Object.values(state.stars).filter(x=>x===3).length;
+ const rate=done?Math.round(100*stars3/done):0;
+ const st=state.stats||defaults.stats;
+ const totalSolved=Math.max(done+state.practice+Object.keys(state.days).length,st.solved||0);
+ const rank=done>=900?'Master':done>=500?'Strategist':done>=200?'Tactician':done>=50?'Solver':'Starter';
+ const metrics=[
+  [done,'/ 1,200 levels'],
+  [stars,'/ 3,600 ★'],
+  [String(totalSolved),'Puzzles solved'],
+  [rate+'%','3★ mastery'],
+  [st.bestTime!=null?st.bestTime+'s':'—','Fastest 3★'],
+  [playStreak().best+'d','Best streak']
+ ];
+ return '<section class="rankHero"><div class="rankTop"><div class="grow"><span class="eyebrow">Rank</span><h2>'+rank+'</h2></div><small class="meta">'+earnedCount+' / '+badgeTotal+' badges · '+state.coins+' coins</small></div><div class="progress"><i style="width:'+pct+'%"></i></div><div class="summaryStats">'+metrics.map(([v,l])=>'<div><strong>'+v+'</strong><small>'+l+'</small></div>').join('')+'</div></section>';
 }
 function achievements(){
  screen('achievements');
  const all=badges.map(([title,desc,goal,get,ic,reward=15])=>({title,desc,goal,progress:Math.min(goal,get()),ic,reward,earned:!!state.badges[title]}));
  const earned=all.filter(b=>b.earned),pending=all.filter(b=>!b.earned).sort((a,b)=>b.progress/b.goal-a.progress/a.goal || a.goal-b.goal);
  function card(b){
-   return '<article class="panel"><div class="spread"><span class="medal '+(b.earned?'earned':'')+'">'+icon(b.ic)+'</span><span class="reward">'+icon('coin')+b.reward+' coins</span></div><h3>'+b.title+'</h3><p>'+b.desc+'</p><div class="spread"><small>'+b.progress+' / '+b.goal+'</small><small>'+(b.earned?'Reward collected':b.progress>=b.goal?'Collect on next finish':'In progress')+'</small></div><progress aria-label="'+b.title+' progress" max="'+b.goal+'" value="'+b.progress+'"></progress></article>';
+   const pct=Math.min(100,Math.round(100*b.progress/Math.max(1,b.goal)));
+   return '<article class="panel achCard"><div class="spread"><strong>'+b.title+'</strong><span class="reward">'+(b.earned?icon('check')+' Earned':'+'+b.reward+' coins')+'</span></div><p>'+b.desc+'</p><div class="spread"><small>'+b.progress+' / '+b.goal+'</small><small>'+(b.earned?'Done':b.progress>=b.goal?'Ready':'In progress')+'</small></div><div class="progress"><i style="width:'+pct+'%"></i></div></article>';
  }
  const group=(name,items)=>items.length?'<section><h2>'+name+'</h2><div class="achGrid">'+items.map(card).join('')+'</div></section>':'';
- main.innerHTML='<div class="sectionHead"><h1 class="pageTitle">Progress</h1><span class="meta">'+earned.length+' / '+all.length+' badges</span></div>'+rankBanner(earned.length,all.length)+mindDnaCard()+skillProfile()+statsDashboard()+group('Next milestone',pending.slice(0,1))+group('Earned badges',earned)+group('More milestones',pending.slice(1));
+ main.innerHTML='<div class="sectionHead"><h1 class="pageTitle">Progress</h1><span class="meta">'+earned.length+' / '+all.length+' badges</span></div>'+rankBanner(earned.length,all.length)+mindDnaCard()+skillProfile()+group('Next milestone',pending.slice(0,1))+group('Earned badges',earned)+group('More milestones',pending.slice(1));
 }
-function configure(m,w=0,k=0){mode=m;setup={world:w,mechanic:k,difficulty:state.experience==='Pro'?3:state.experience==='Intermediate'?2:1,timed:false,guided:state.settings.tutorial};setupScreen()}
+let endlessRound=1;
+function configure(m,w=0,k=0){mode=m;if(m==='endless')endlessRound=1;setup={world:w,mechanic:k,difficulty:state.experience==='Pro'?3:state.experience==='Intermediate'?2:1,timed:false,guided:state.settings.tutorial};setupScreen()}
 const modeName=m=>({practice:'Practice',endless:'Endless',daily:'Daily Challenge',adventure:'Adventure',workout:'Brain Workout'}[m]);
 function streak(){const d=new Date();if(!state.days[dateKey(d)])d.setDate(d.getDate()-1);let n=0;while(state.days[dateKey(d)]){n++;d.setDate(d.getDate()-1)}return n}
-function dailyPlan(){const date=dateKey(),s=hash(date),w=s%12;return {date,w,k:hash(date+'type')%mechanics[w].length,d:1+(Math.floor(Date.UTC(...date.split('-').map((n,i)=>Number(n)-(i===1?1:0)))/86400000)%3)}}
+function dailyPlan(){
+ const date=dateKey(),dailyKind=hash(date+'/kind')%3;
+ const meta=[
+  {w:0,title:'Daily Cross Sums',sub:'3×3 sum grid · 1–9 once each'},
+  {w:3,title:'Daily Lineup',sub:'6-tile deduction lineup'},
+  {w:0,title:'Daily Product Grid',sub:'Row sums & column products'}
+ ][dailyKind];
+ return {date,w:meta.w,k:'daily-'+dailyKind,d:3,dailyKind,...meta};
+}
 function dailyCalendar(){
  const now=new Date(),y=now.getFullYear(),m=now.getMonth(),todayNum=now.getDate();
  const firstDay=new Date(y,m,1).getDay(),daysInMonth=new Date(y,m+1,0).getDate();
@@ -460,13 +521,13 @@ function dailyCalendar(){
   cells.push('<span class="calDay '+(hit?'hit':'')+(isToday?' today':'')+(future?' future':'')+'" aria-label="'+k+(hit?', completed':isToday?', today':'')+'">'+(hit?icon('check'):day)+'</span>');
  }
  const heads=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(w=>'<i>'+w+'</i>').join('');
- return '<section class="dailyCalendar"><div class="spread"><div><small class="meta">Monthly Tracker</small><h2>'+monthTitle+'</h2></div><span class="badge">'+icon('calendar')+solvedMonth+' / '+daysInMonth+' solved</span></div><div class="calWeek">'+heads+'</div><div class="calGrid">'+cells.join('')+'</div></section>';
+ return '<section class="dailyCalendar"><div class="spread"><div><span class="eyebrow">Monthly Tracker</span><h2>'+monthTitle+'</h2></div><small class="meta">'+solvedMonth+' / '+daysInMonth+' solved</small></div><div class="calWeek">'+heads+'</div><div class="calGrid">'+cells.join('')+'</div></section>';
 }
 function setupScreen(){screen('setup');const daily=mode==='daily',pr=mode==='practice',d=dailyPlan(),diffLabel=['','Beginner','Intermediate','Advanced'][d.d];
- const modeHead=!daily?'<div class="setupHead"><span class="setupIco">'+icon(pr?'book':'infinity')+'</span><div><h1 class="pageTitle">'+(pr?'Practice Mode':'Endless Run')+'</h1><p class="lead">'+(pr?'Targeted drills across any mechanic with optional step hints.':'Solve continuous mixed puzzles — relaxed or against the clock.')+'</p></div></div>':'';
+ const modeHead=!daily?'<div class="setupHead"><div><h1 class="pageTitle">'+(pr?'Practice':'Endless')+'</h1><p class="lead">'+(pr?'Pick any puzzle type and practice with optional step hints.':'Mixed puzzles — play relaxed or timed.')+'</p></div></div>':'';
  const prMistakes=pr?topMistakes(state,3):[];
  const reviewStrip=prMistakes.length?'<div class="reviewStrip"><small>Quick review · recent tricky puzzles</small><div class="mistakeChips">'+prMistakes.map(m=>'<button class="mistakeChip" data-act="reviewMistake:'+m.world+':'+m.mechanic+'">'+icon('bulb')+esc(mechanics[m.world][m.mechanic])+'</button>').join('')+'</div></div>':'';
- main.innerHTML='<div class="setup">'+(daily?'<h1 class="pageTitle">Daily Challenge</h1><p class="lead">One curated puzzle each day to strengthen your streak.</p>':modeHead)+reviewStrip+'<div class="panel '+(daily?'dailyHero':'setupPanel')+'"'+(daily?' style="--tint:'+tints[d.w]+'"':'')+'>'+(daily?'<div class="spread"><span class="badge">'+icon('calendar')+d.date+'</span><span class="streakPill">'+icon('stars')+streak()+'-day streak</span></div><div class="dailyFeature"><span class="worldIcon">'+icon(worldIcons[d.w])+'</span><div class="grow"><h2>'+mechanics[d.w][d.k]+'</h2><p class="dailyMeta">'+categories[d.w]+' · '+diffLabel+' · +25 coins</p></div></div>':'<label class="field">Category<select id="category">'+(!pr?'<option value="-1" '+(setup.world===-1?'selected':'')+'>Mixed puzzles</option>':'')+categories.map((n,i)=>'<option value="'+i+'" '+(i===setup.world?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+(pr?'<label class="field">Puzzle mechanic<select id="mechanic">'+mechanics[setup.world].map((n,i)=>'<option value="'+i+'" '+(i===setup.mechanic?'selected':'')+'>'+n+'</option>').join('')+'</select></label>':'')+'<div class="field">Difficulty<div class="seg threeCol">'+['Beginner','Intermediate','Advanced'].map((n,i)=>btn('difficulty:'+(i+1),n,'',setup.difficulty===i+1?'on':'')).join('')+'</div></div><div class="field">'+(pr?'Learning style':'Session')+'<div class="seg twoCol">'+(pr?btn('guided:1','Guided practice','',setup.guided?'on':'')+btn('guided:0','Independent','',!setup.guided?'on':''):btn('timed:0','Relaxed','',!setup.timed?'on':'')+btn('timed:1','Timed','',setup.timed?'on':''))+'</div></div>')+btn('begin',daily?(state.days[d.date]?'Replay today’s challenge':'Play today’s challenge'):pr?'Start practice':'Start endless','play','primary')+(returnGame?btn('returnGame','Resume adventure','flag'):'')+'</div>'+(daily?dailyCalendar()+'<h2>Challenge history</h2><div class="history">'+(Object.keys(state.days).length?Object.keys(state.days).sort().reverse().map(k=>'<span class="tag">'+icon('check')+k+'</span>').join(''):'<p class="muted">Your completed daily challenges will appear here.</p>')+'</div>':'')+'</div>'}
+ main.innerHTML='<div class="setup">'+(daily?'<h1 class="pageTitle">Daily Challenge</h1><p class="lead">A daily-only puzzle format every day.</p>':modeHead)+reviewStrip+'<div class="panel '+(daily?'dailyHero':'setupPanel')+'"'+(daily?' style="--tint:'+tints[d.w]+'"':'')+'>'+(daily?'<div class="spread"><span class="eyebrow">'+d.date+' · Daily Exclusive</span><small class="meta">'+streak()+'-day streak</small></div><div class="dailyFeature"><div class="grow"><h2>'+esc(d.title)+'</h2><p class="dailyMeta">'+esc(d.sub)+' · +25 coins</p></div></div>':'<label class="field">Category<select id="category">'+(!pr?'<option value="-1" '+(setup.world===-1?'selected':'')+'>Mixed puzzles</option>':'')+categories.map((n,i)=>'<option value="'+i+'" '+(i===setup.world?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+(pr?'<label class="field">Puzzle mechanic<select id="mechanic">'+mechanics[setup.world].map((n,i)=>'<option value="'+i+'" '+(i===setup.mechanic?'selected':'')+'>'+n+'</option>').join('')+'</select></label>':'')+'<div class="field">Difficulty<div class="seg threeCol">'+['Beginner','Intermediate','Advanced'].map((n,i)=>btn('difficulty:'+(i+1),n,'',setup.difficulty===i+1?'on':'')).join('')+'</div></div><div class="field">'+(pr?'Learning style':'Session')+'<div class="seg twoCol">'+(pr?btn('guided:1','Guided practice','',setup.guided?'on':'')+btn('guided:0','Independent','',!setup.guided?'on':''):btn('timed:0','Relaxed','',!setup.timed?'on':'')+btn('timed:1','Timed','',setup.timed?'on':''))+'</div></div>')+btn('begin',daily?(state.days[d.date]?'Replay today’s challenge':'Play today’s challenge'):pr?'Start practice':'Start endless','play','primary')+(returnGame?btn('returnGame','Resume adventure','flag'):'')+'</div>'+(daily?dailyCalendar()+'<h2>Challenge history</h2><div class="history">'+(Object.keys(state.days).length?Object.keys(state.days).sort().reverse().map(k=>'<span class="tag">'+icon('check')+k+'</span>').join(''):'<p class="muted">Your completed daily challenges will appear here.</p>')+'</div>':'')+'</div>'}
 
 import {pathStep,tangramView,tangramCanPlace} from './late.js';
 function modal(title,body,actions){if(dialog.open)dialog.close();dialog.innerHTML='<h2 id="dialogTitle">'+title+'</h2>'+body+'<div class="actions">'+actions+'</div>';dialog.showModal()}
@@ -474,19 +535,30 @@ function introExample(){
  return '<p>Find the missing number. In this example each step adds 2.</p><div class="miniSequence" aria-label="Example sequence: 2, missing number, 6"><b>2</b><b class="missing">?</b><b>6</b></div><p>Tap the number that fits the question mark.</p><div class="actions">'+[3,4,5].map(n=>btn('example:'+n,String(n),'','choice')).join('')+'</div><p id="demoFeedback" role="status"></p>';
 }
 function openExpert(seed=randomSeed()){
- mode='endless';setup.timed=false;
+ mode='endless';endlessRound=1;setup.timed=false;
  startGame(mode,{world:0,mechanic:'expert',difficulty:3,seed,puzzle:fresh(0,'expert',3,seed)});
 }
-function startGame(m,entry,resume=false){
+function startGame(m,entry){
  mode=m;
- const res=createGameSession(m,entry,{setup,state,resume});
- game=res.game;resume=res.resumed;
+ const res=createGameSession(m,entry,{setup,state});
+ game=res.game;
  if(main.dataset)main.dataset.gameSig='';
  screen('game');renderGame();const tutorialKey=entry.puzzle.rule==='crossSums'?'expert-cross-sums':entry.world+'/'+entry.mechanic;
- if((game.guided||(state.settings.tutorial&&!state.seen[tutorialKey]))&&!resume){pauseClock();state.seen[tutorialKey]=true;save();modal('How to play',entry.id===1?introExample():'<div class="modalBody"><div class="modalChip">'+icon(worldIcons[entry.world])+esc(entry.puzzle.title)+'</div><p class="modalLead">'+esc(entry.puzzle.objective)+'</p>'+(entry.puzzle.kind==='sequence'?'':'<p class="modalTip">'+esc(ruleText(game)[1])+'</p>')+'</div>',(game.guided||entry.id===1?btn('tutorialStart',game.guided?'Show first step':'Play puzzle','play','primary')+btn('resume','Skip'):btn('resume','Play puzzle','play','primary')))}
+ if(game.guided||(state.settings.tutorial&&!state.seen[tutorialKey])){pauseClock();state.seen[tutorialKey]=true;save();modal('How to play',entry.id===1?introExample():'<div class="modalBody"><div class="modalChip">'+icon(worldIcons[entry.world])+esc(entry.puzzle.title)+'</div><p class="modalLead">'+esc(entry.puzzle.objective)+'</p>'+(entry.puzzle.kind==='sequence'?'':'<p class="modalTip">'+esc(ruleText(game)[1])+'</p>')+'</div>',(game.guided||entry.id===1?btn('tutorialStart',game.guided?'Show first step':'Play puzzle','play','primary')+btn('resume','Skip'):btn('resume','Play puzzle','play','primary')))}
  else activateBoard();
 }
-async function level(id,resume=false){const origin=page;if(!campaign.length)await campaignReady;if(page!==origin)return;if(!campaign.length){toast('Campaign data is unavailable. Reconnect once and refresh to cache the levels.');return}if(id>unlocked()||id<1||id>1200)return;state.last=id;save();startGame('adventure',campaign[id-1],resume)}
+function puzzleForEntry(entry,nonce){
+ if(!nonce)return entry.puzzle;
+ try{return fresh(entry.world,entry.mechanic,entry.difficulty,hash('retry/'+entry.id+'/'+nonce),campaign)}catch{return entry.puzzle}
+}
+async function level(id){
+ const origin=page;if(!campaign.length)await campaignReady;if(page!==origin)return;
+ if(!campaign.length){toast('Campaign data is unavailable. Reconnect once and refresh to cache the levels.');return}
+ if(id>unlocked()||id<1||id>1200)return;
+ state.last=id;save();
+ const base=campaign[id-1],nonce=state.retryNonce?.[String(id)]||0;
+ startGame('adventure',{...base,puzzle:puzzleForEntry(base,nonce)});
+}
 let randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 function adaptiveDifficultyFor(w,k,baseD){
  if(!state.settings.adaptiveDifficulty)return baseD;
@@ -499,10 +571,34 @@ function adaptiveDifficultyFor(w,k,baseD){
  }
  return baseD;
 }
-function begin(){let w,k,d,seed,date;if(mode==='daily'){const plan=dailyPlan();({w,k,d,date}=plan);seed=hash(date)}else{seed=randomSeed();w=setup.world<0?seed%12:setup.world;k=mode==='practice'?setup.mechanic:hash(seed+'type')%mechanics[w].length;d=adaptiveDifficultyFor(w,k,setup.difficulty)}
- try{const puzzle=fresh(w,k,d,seed,campaign,{allowExpert:mode!=='daily'});startGame(mode,{world:w,mechanic:k,difficulty:d,puzzle,date})}catch{toast('This puzzle could not be loaded. Please try another mechanic.')}}
+function begin(){
+ let w,k,d,seed,date,puzzle;
+ try{
+  if(mode==='daily'){
+   const plan=dailyPlan();({w,k,d,date}=plan);
+   const nonce=state.retryNonce?.['daily:'+date]||0;
+   seed=nonce?hash(date+'/retry/'+nonce):hash(date);
+   puzzle=dailyPuzzle(plan.dailyKind,seed);
+  }else if(mode==='endless'){
+   seed=randomSeed();
+   const effD=Math.min(3,Math.max(setup.difficulty,setup.difficulty+Math.floor((endlessRound-1)/3)));
+   const useSpecial=effD>=2&&((setup.world<0&&endlessRound%2===1)||(setup.world>=0&&endlessRound%3===0));
+   if(useSpecial){
+    w=[0,3,0,10][(endlessRound-1)%4];k='endless-'+((endlessRound-1)%4);d=effD;
+    puzzle=endlessSpecial(endlessRound,seed);
+   }else{
+    w=setup.world<0?seed%12:setup.world;k=hash(seed+'type')%mechanics[w].length;d=effD;
+    puzzle=fresh(w,k,d,seed,campaign,{allowExpert:true});
+   }
+  }else{
+   seed=randomSeed();w=setup.world<0?seed%12:setup.world;k=mode==='practice'?setup.mechanic:hash(seed+'type')%mechanics[w].length;d=setup.difficulty;
+   puzzle=fresh(w,k,d,seed,campaign,{allowExpert:true});
+  }
+  startGame(mode,{world:w,mechanic:k,difficulty:d,puzzle,date,seed});
+ }catch{toast('This puzzle could not be loaded. Please try another mechanic.')}
+}
 function elapsed(){return computeElapsed(game)}
-function persist(){if(!state.settings.autoSave)return;if(game?.mode==='adventure'&&!game.finished){state.session=buildSessionSnapshot(game);save()}}
+function persist(){if(state.session){state.session=null;save()}}
 function pauseClock(){if(!game||game.paused||game.finished)return;game.elapsed=elapsed();game.paused=true;flashes++;game.flash=-1;game.busy=false;game.board.open=[];syncWakeLock();persist()}
 function resumeClock(){if(game?.paused){game.paused=false;game.start=Date.now();syncWakeLock()}}
 function activateBoard(){if(game?.puzzle.kind==='memory'&&!game.board.route.length)demonstrate();else renderGame()}
@@ -523,7 +619,25 @@ function promptHintRefill(){
  pauseClock();
  modal('Out of Free Hints','<p>You have used your 3 free hints. Watch a short ad to unlock <b>+'+HINT_AD_REWARD+' more hints</b> and keep solving.</p>',btn('watchHintAd','Watch Ad (+'+HINT_AD_REWARD+' Hints)','play','primary')+btn('openStore','Hint & Ad-Free Packs','coin')+btn('resume','Back to puzzle','back'));
 }
+function runWithParentalGate(nextAct){
+ if(!isKidsMode())return false;
+ const a=12+(randomSeed()%17),b=4+(randomSeed()%9);
+ parentalGate={answer:a+b,nextAct};
+ modal('Ask a Parent or Guardian','<div class="modalBody"><p>Kids Mode protection: an adult must solve this quick check to continue.</p><label class="field">What is <strong>'+a+' + '+b+'</strong>?<input id="parentGateAns" class="appInput" type="number" inputmode="numeric" placeholder="Enter answer"></label></div>',btn('parentalGateVerify','Continue','lock','primary')+btn('resume','Cancel'));
+ return true;
+}
 function openStore(){
+ const billingReady=isBillingConfigured();
+ const statusPill='<div class="storeBal"><span>'+icon('coin')+' '+state.coins+' Coins</span><span>'+icon('bulb')+' '+(state.hintBalance??3)+' Hints</span><span>'+icon('shield')+' '+(state.streakShields||0)+' Shields</span></div>';
+ if(!billingReady){
+  const shields=Math.max(0,Math.floor(Number(state.streakShields)||0));
+  const shieldRow=shields<MAX_SHIELDS
+   ?'<div class="storePack"><div class="spInfo"><div class="spHead"><strong>Streak Shield</strong><span class="spBadge">'+shields+'/'+MAX_SHIELDS+'</span></div><p>Automatically protects your daily streak if you miss a day.</p></div>'+btn('buyShield',SHIELD_COST+' Coins','shield','primary spBuy')+'</div>'
+   :'<div class="storePack"><div class="spInfo"><div class="spHead"><strong>Streak Shield</strong><span class="spBadge">Maxed</span></div><p>You already hold the maximum '+MAX_SHIELDS+' Streak Shields.</p></div><span class="spOwned">Max</span></div>';
+  const hintRow='<div class="storePack"><div class="spInfo"><div class="spHead"><strong>+2 Hints</strong><span class="spBadge">Wallet</span></div><p>Refill 2 puzzle hints using earned coins.</p></div>'+btn('buyHintCoins','20 Coins','bulb','primary spBuy')+'</div>';
+  modal('Mindfinity Wallet',statusPill+'<div class="storeGrid">'+hintRow+shieldRow+'</div><p class="storeNote">Earn coins from Campaign (+5 per new star), Daily (+25), and Workout (+30).</p>',btn('resume','Close','back'));
+  return;
+ }
  const packsHtml=STORE_PACKS.map(p=>{
   const owned=p.id==='remove_ads'&&state.adsRemoved;
   return '<div class="storePack">'
@@ -531,8 +645,7 @@ function openStore(){
    +(owned?'<span class="spOwned">Owned</span>':'<button class="primary spBuy" data-act="buyPack:'+p.id+'">'+esc(p.price)+'</button>')
    +'</div>';
  }).join('');
- const statusPill='<div class="storeBal"><span>'+icon('coin')+' '+state.coins+' Coins</span><span>'+icon('bulb')+' '+(state.hintBalance??3)+' Hints</span><span>'+icon('shield')+' '+(state.streakShields||0)+' Shields</span></div>';
- modal('Mindfinity Store',statusPill+'<div class="storeGrid">'+packsHtml+'</div><p class="storeNote">Test/Preview mode active until Google Play Billing is connected.</p>',btn('resume','Close','back'));
+ modal('Mindfinity Store',statusPill+'<div class="storeGrid">'+packsHtml+'</div><p class="storeNote">Purchases are processed securely via the app store.</p>',btn('resume','Close','back'));
 }
 const swatches={Mint:'#a0dfbb',Lilac:'#bc9cdb',Coral:'#f48270',Gold:'#efc440',Azure:'#579fe4',Rose:'#e788b0',Lime:'#b1d851',Peach:'#ffbf99',Teal:'#47a6a1',Amber:'#e99a28'};
 function pigment(value){return 'ink'+(hash(value)%8)}
@@ -555,6 +668,7 @@ function tileFace(p,b,i,label){
  if(p.rule==='pairsPath'&&/^[A-Z]/.test(value)){const id=value[0],order=Number(value.split(':')[1]);let links='';for(const [dx,dy,side] of [[1,0,'east'],[-1,0,'west'],[0,1,'south'],[0,-1,'north']]){const x=i%p.columns+dx,j=i+dx+dy*p.columns;if(x<0||x>=p.columns)continue;const [letter,seq]=String(b.tiles[j]).split(':');if(letter===id&&Math.abs(Number(seq)-order)===1)links+='<i class="linkLine '+side+'"></i>'}return '<span class="linked '+pigment(id)+'">'+links+'<b>'+esc(id)+'</b></span>'}
  if((p.rule==='fit'||p.rule==='escape')&&/[A-Z]/.test(value))return '<span class="blockFace '+(p.rule==='escape'&&value==='A'?'heroBlock':pigment(value.slice(-1)))+'">'+esc(label)+'</span>';
  if(p.rule==='escape'&&i===2*p.columns+p.columns-1&&label==='·')return '<span class="exitDot" aria-hidden="true">→</span>';
+ if(p.kind==='path'&&(value==='·'||value==='.'))return '<span class="pathDot" aria-hidden="true"></span>';
  if(Object.hasOwn(swatches,label))return '<span class="swatch" style="--cell:'+swatches[label]+';--text:#565060"></span>'+esc(label);
  return esc(label)+relBadge(p,i)
 }
@@ -575,10 +689,10 @@ function renderGame(){const g=game;if(!g||page!=='game')return;const p=g.puzzle,
  const showJump=jump && g.hint===jump.clue;
  const blankProgress=activeHole>=0?'Blank '+(activeHole+1)+' of '+holePositions.length:'';
  const counts=new Map();
- if(p.kind==='fill'&&(p.gridRule||p.rule==='crossSums')){let k=0;for(const v of p.tiles){const val=v===null?b.filled[k++]:v;if(val!=null)counts.set(val,(counts.get(val)||0)+1)}}
+ if(p.kind==='fill'&&(p.gridRule||p.rule==='crossSums'||p.rule==='productSums')){let k=0;for(const v of p.tiles){const val=v===null?b.filled[k++]:v;if(val!=null)counts.set(val,(counts.get(val)||0)+1)}}
  const tilesData=b.tiles.map((v,i)=>{let label=v,cl='',notesHtml='';if(p.kind==='fill'){if(v===null){const noteList=b.notes?.[missing];if(b.filled[missing]!=null){label=b.filled[missing];cl='done'}else{label=noteList?.length?noteList.join(','):'?';if(noteList?.length){cl='hasNotes';notesHtml='<span class="notesGrid" aria-hidden="true">'+noteList.map(n=>'<i>'+esc(n)+'</i>').join('')+'</span>'}cl+=(cl?' ':'')+(missing===activeHole?'active':'empty')}missing++}else cl='given'}
  else if(p.kind==='pairs'){const seen=b.matched.includes(i)||b.open.includes(i);label=seen?v:'?';cl=b.matched.includes(i)?'done':seen?'active':''}
- else if(p.kind==='path'){cl=v==='#'?'wall':b.route.at(-1)===i?'active':b.route.includes(i)?'done':'';label=v==='#'?'':v==='.'?'·':v}
+ else if(p.kind==='path'){cl=v==='#'?'wall':b.route.at(-1)===i?'active':b.route.includes(i)?'done':'pathFloor';if(v==='S')cl+=' pathStart';else if(v==='G')cl+=' pathGoal';else if(v==='P')cl+=' pathPortal';label=v==='#'?'':v==='.'?'·':v}
  else if(p.kind==='rotate')label=(p.glyphs||['↑','→','↓','←'])[Number(v)]??v;
  else if(p.kind==='slide'&&v===''){cl='empty';label=''}
  else if(b.route.includes(i))cl='done';
@@ -587,27 +701,31 @@ function renderGame(){const g=game;if(!g||page!=='game')return;const p=g.puzzle,
  if(showJump && i>=jump.start && i<jump.end)cl+=' jumpFrom';
  if(p.rule==='escape'&&i===2*p.columns+p.columns-1)cl+=' escapeGoal';
  if(p.gridRule?.relations?.some(r=>r.a===i||r.b===i))cl+=' hasRel';
- if(activeTile>=0&&i!==activeTile&&(p.gridRule||p.binaryRule||p.rule==='crossSums')){
+ if(activeTile>=0&&i!==activeTile&&(p.gridRule||p.binaryRule||p.rule==='crossSums'||p.rule==='productSums')){
   const r0=Math.floor(activeTile/p.columns),c0=activeTile%p.columns,r1=Math.floor(i/p.columns),c1=i%p.columns;
   const br=p.gridRule?.boxRows,bc=p.gridRule?.boxCols;
   if(r0===r1||c0===c1||(br&&bc&&Math.floor(r0/br)===Math.floor(r1/br)&&Math.floor(c0/bc)===Math.floor(c1/bc)))cl+=' peer';
  }
  const rule=p.gridRule,sub=rule?.boxRows&&rule?.boxCols?' style="'+((i%p.columns+1)%rule.boxCols===0&&i%p.columns!==p.columns-1?'border-right:3px solid #9276b1;':'')+((Math.floor(i/p.columns)+1)%rule.boxRows===0?'border-bottom:3px solid #9276b1;':'')+'"':'';
  return {cl:cl.trim(),sub,aria:'Position '+(i+1)+', '+(label||'empty'),disabled:(p.kind==='fill'&&v!==null)||g.busy,face:notesHtml||tileFace(p,b,i,label)}});
- const cap=p.gridRule?p.gridRule.size:p.rule==='crossSums'?1:0;
+ const cap=p.gridRule?p.gridRule.size:(p.rule==='crossSums'||p.rule==='productSums')?1:0;
  const choiceCls='actions choiceGrid'+(p.choices.length>=7?' compactChoices':'');
  const choice=p.kind==='fill'?'<p class="answerPrompt">'+(g.notesMode?'Notes mode · tap candidates':g.id===1?'Tap the missing number.':(p.source?.world===0&&[3,5].includes(p.source.mechanic)&&activeTile>=0?'Find '+p.tiles[activeTile-2]+(p.source.mechanic===5?' × ':' + ')+p.tiles[activeTile-1]+' = ?':'Choose an answer'))+'</p><div class="'+choiceCls+'">'+p.choices.map((v,i)=>btn('choice:'+i,esc(v),'','choice'+(cap&&counts.get(v)>=cap?' usedChoice':'')+(g.notesMode?' noteChoice':''))).join('')+'</div>':(p.kind==='memory'&&!g.busy?'<p class="answerPrompt">Tap step <span class="stepPill">'+(b.route.length+1)+' / '+p.answer.length+'</span></p>':'');
  const bestBadge=g.mode==='adventure'&&state.stars[g.id]?'★'.repeat(state.stars[g.id])+' · ':'';
  const movesText=bestBadge+b.moves+(b.moves===1?' move':' moves')+(p.limit?' · '+Math.max(0,p.limit-(b.route.length-1))+' left':'');
+ const triesLeft=Math.max(0,MAX_MISTAKES-(g.errors||0));
+ const triesBadge=g.mode==='practice'?'':'<span class="triesPill'+(triesLeft===1?' low':'')+'">'+triesLeft+(triesLeft===1?' try left':' tries left')+'</span>';
+ const hudPills='<div class="hudPills">'+triesBadge+'<span class="movesPill">'+movesText+'</span></div>';
  const hintsLeft=state.hintBalance==null?3:Math.max(0,Math.floor(Number(state.hintBalance)||0));
  const hintLabel=g.mode==='practice'?'Hint':hintsLeft>0?'Hint ('+hintsLeft+')':'Hint · Ad';
- const dockInner='<div class="feedbackSlot" role="status">'+(g.hint?'<div class="hintBox">'+esc(g.hint)+'</div>':'')+'</div>'+choice+'<div class="boardTools">'+(supportsNotes(p)?btn('notes',g.notesMode?'Notes · On':'Notes','grid',g.notesMode?'secondary on':'secondary'):'')+btn('hint',hintLabel,'bulb')+(g.mode==='practice'&&p.kind==='memory'?btn('watch','Watch','play'):'')+btn('undo','Undo','undo')+btn('restart','Reset','restart')+(g.mode==='practice'?btn('explain','Answer','book'):g.mode==='adventure'?btn('learn','Practice','book'):'')+'</div>';
+ const dockInner='<div class="feedbackSlot" role="status">'+(g.hint?'<div class="hintBox">'+esc(g.hint)+'</div>':'')+'</div>'+choice+'<div class="boardTools">'+(supportsNotes(p)?btn('notes',g.notesMode?'Notes · On':'Notes','grid',g.notesMode?'secondary on':'secondary'):'')+btn('hint',hintLabel,'bulb')+(g.mode==='practice'&&p.kind==='memory'?btn('watch','Watch','play'):'')+btn('undo','Undo','undo')+btn('restart','Reset','restart')+(g.mode==='practice'?btn('explain','Answer','book'):'')+'</div>';
  const sig=g.mode+':'+(g.id||0)+':'+p.title+':'+p.tiles.length+':'+(p.rule||'');
  const boardTiles=g.renderedTiles && typeof main.querySelectorAll==='function'&&p.rule!=='tangram'&&main.dataset?.gameSig===sig?main.querySelectorAll('.puzzleBoard .tile'):null;
  const cls='panel boardPanel'+(wrongFlash?' wrongFlash':'');
  if(boardTiles&&boardTiles.length===tilesData.length){
   main.querySelector('.boardPanel')?.classList?.toggle('wrongFlash',!!wrongFlash);
   const mp=main.querySelector('.movesPill');if(mp)mp.textContent=movesText;
+  const tp=main.querySelector('.triesPill');if(tp){tp.textContent=triesLeft+(triesLeft===1?' try left':' tries left');tp.classList.toggle('low',triesLeft===1)}
   const progress=main.querySelector('.blankProgress');if(progress)progress.textContent=blankProgress;
   for(let i=0;i<tilesData.length;i++){
    const d=tilesData[i],el=boardTiles[i],cls='tile'+(d.cl?' '+d.cl:'');
@@ -626,10 +744,12 @@ function renderGame(){const g=game;if(!g||page!=='game')return;const p=g.puzzle,
  const diagrams=p.shapes?'<div class="shapeGuide">'+p.shapes.map(sh=>{const xs=sh.offsets.map(v=>v[0]),ys=sh.offsets.map(v=>v[1]),min=Math.min(...xs),max=Math.max(...xs);return '<span><b>'+esc(sh.id)+'</b><svg viewBox="0 0 '+(max-min+1)+' '+(Math.max(...ys)+1)+'" height="32" width="38" aria-label="Piece '+esc(sh.id)+'">'+sh.offsets.map(([x,y])=>'<rect x="'+(x-min+.03)+'" y="'+(y+.03)+'" width=".94" height=".94" rx=".12" fill="'+(!x&&!y?'#573191':'#b99ddc')+'"/>').join('')+'</svg></span>'}).join('')+'</div>':'';
  const words=p.tiles.some(v=>typeof v==='string'&&/[A-Za-z]{3}/.test(v));
  const partial=(p.tiles.length%p.columns!==0)&&!p.gridRule&&!p.binaryRule&&!['mirror','cipher','halfTurn','crossSums','fit','tangram','escape'].includes(p.rule)&&!['path','slide','rotate','swap'].includes(p.kind);
- const layoutClasses=[jump?'jumpBoard':'',words?'wordBoard':'',words&&['sequence','pairs'].includes(p.kind)?'flexWordBoard':'',partial?'flowBoard':'',p.columns>7?'denseBoard':'',p.kind==='path'||['stroke','pairsPath'].includes(p.rule)?'drawBoard':'',['water','stackSort'].includes(p.rule)?'tokenBoard':''].filter(Boolean).join(' ');
+ const layoutClasses=[jump?'jumpBoard':'',words?'wordBoard':'',words&&['sequence','pairs'].includes(p.kind)?'flexWordBoard':'',partial?'flowBoard':'',p.columns>7?'denseBoard':'',p.kind==='path'||['stroke','pairsPath','escape'].includes(p.rule)?'drawBoard':'',['water','stackSort'].includes(p.rule)?'tokenBoard':''].filter(Boolean).join(' ');
  const boardView=p.rule==='tangram'?tangramBoard(p,b,g.mark):'<div class="boardViewport"><div class="puzzleBoard '+layoutClasses+'" role="group" aria-label="Puzzle tiles" style="--cols:'+p.columns+'">'+tileHTML+'</div></div>';
- const clues=p.clues?'<ul class="logicClues">'+p.clues.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ul>':'';
- main.innerHTML='<div class="gamePanel"><div class="panel boardPanel'+(wrongFlash?' wrongFlash':'')+'"><div class="hud"><h1 class="pageTitle">'+esc(p.title)+'</h1><span class="movesPill">'+movesText+'</span></div><p class="lead">'+esc(p.title==='Arithmetic Logic'?'Multiply the first two numbers in each row to fill its last square.':jump?'Fill the blanks. Each jump is the same size.':p.objective)+'</p><div class="boardStage">'+clues+target+diagrams+(blankProgress?'<span class="stepPill blankProgress">'+blankProgress+'</span>':'')+boardView+'</div></div><div class="gameDock">'+dockInner+'</div></div>';
+ const formatClue=c=>c.replace(/^If (.+?) is tapped, (.+?) must follow immediately\.$/,'$1 → $2 (immediately after)');
+ const clues=p.clues?'<ul class="logicClues">'+p.clues.map(c=>'<li>'+esc(formatClue(c))+'</li>').join('')+'</ul>':'';
+ const leadText=p.title==='Arithmetic Logic'?'Multiply the first two numbers in each row to fill its last square.':jump?'Fill the blanks. Each jump is the same size.':p.objective.replace('Restore the missing numbers. Each step is the same size.','Fill the missing numbers. Each step is equal.').replace('Tap every tile in the unique order that satisfies all clues.','Tap the tiles in order using the clues.');
+ main.innerHTML='<div class="gamePanel"><div class="panel boardPanel'+(wrongFlash?' wrongFlash':'')+'"><div class="hud"><h1 class="pageTitle">'+esc(p.title)+'</h1>'+hudPills+'</div><p class="lead">'+esc(leadText)+'</p><div class="boardStage">'+clues+target+diagrams+(blankProgress?'<span class="stepPill blankProgress">'+blankProgress+'</span>':'')+boardView+'</div></div><div class="gameDock">'+dockInner+'</div></div>';
  g.renderedTiles=tilesData;g.renderedDock=dockInner;
  if(main.dataset)main.dataset.gameSig=sig;
  if(previousFocus&&!drawing)main.querySelector?.('[data-act="'+previousFocus+'"]')?.focus({preventScroll:true});
@@ -668,7 +788,29 @@ document.addEventListener('pointermove',ev=>{
 document.addEventListener('pointerup',()=>{if(drawing?.drag){const stop=e=>{e.stopImmediatePropagation();e.preventDefault()};document.addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>document.removeEventListener('click',stop,true),100)}drawing=null});
 document.addEventListener('pointercancel',()=>drawing=null);
 function timeText(){const sec=Math.max(0,Math.ceil((180000-elapsed())/1000));return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
-function error(t){game.errors++;game.hint=t;if(state.settings.mistakeHighlight){wrongFlash=true;clearTimeout(wrongTimer);wrongTimer=setTimeout(()=>{wrongFlash=false;if(page==='game'&&game)renderGame()},550)}tone(150,.14,'triangle');vibrate([18,28,18]);persist();renderGame()}
+function retryKeyFor(g){
+ if(!g)return null;
+ if(g.mode==='adventure')return String(g.id);
+ if(g.mode==='daily')return state.days?.[g.date]?null:'daily:'+g.date;
+ if(g.mode==='workout')return 'workout:'+dateKey()+':'+g.workoutStep;
+ return null;
+}
+function error(t){
+ game.errors++;
+ errThud();
+ if(game.mode!=='practice'&&game.errors>=MAX_MISTAKES){
+  const rKey=retryKeyFor(game);
+  if(rKey){state.retryNonce??={};state.retryNonce[rKey]=(state.retryNonce[rKey]||0)+1}
+  game.finished=true;game.paused=true;wrongFlash=false;state.session=null;save();syncWakeLock();
+  vibrate([24,40,24]);renderGame();
+  modal('Out of tries','<p>You made '+MAX_MISTAKES+' mistakes. A fresh puzzle of this type is ready.</p>',btn('retryFresh','Try again','restart','primary')+btn('quitGame','Exit'));
+  return;
+ }
+ const left=MAX_MISTAKES-game.errors;
+ game.hint=game.mode==='practice'?t:t+' ('+left+(left===1?' try left':' tries left')+')';
+ if(state.settings.mistakeHighlight){wrongFlash=true;clearTimeout(wrongTimer);wrongTimer=setTimeout(()=>{wrongFlash=false;if(page==='game'&&game)renderGame()},550)}
+ vibrate([18,28,18]);persist();renderGame();
+}
 async function move(kind,i){
  const g=game;if(!g||g.paused||g.busy||g.finished)return;
  const res=applyBoardMove(g,state,kind,i);
@@ -684,17 +826,22 @@ async function move(kind,i){
 }
 function buildShareData(g,stars,sec){
  const b=g.board,streakNow=playStreak().current;
- const modeLabel=g.mode==='daily'?'Daily Challenge':g.mode==='adventure'?'Level '+g.id:g.mode==='workout'?'Daily Workout':g.mode==='practice'?'Practice':'Endless Mode';
- const tilesEmoji=g.mode==='practice'?'🧠✨':stars===3&&g.hints===0?'🟪🟪🟪🟪✨':stars===3?'🟪🟪🟪🟨':stars===2?'🟪🟪🟨⬜':'🟪🟨⬜⬜';
- const code=g.mode==='adventure'&&g.id?'lvl-'+g.id:g.puzzle.rule==='crossSums'?'exp-'+(g.seed||0):[g.world,g.mechanic,g.difficulty,g.puzzle.source?.seed??0].join('-');
+ const modeLabel=g.mode==='daily'?'Daily Challenge':g.mode==='adventure'?'Level '+g.id:g.mode==='workout'?'Daily Workout':g.mode==='practice'?'Practice':'Endless';
+ const tilesEmoji=g.mode==='practice'?'Practice':stars===3&&g.hints===0?'★★★ (Clean)':stars===3?'★★★':stars===2?'★★☆':'★☆☆';
+ const seedVal=g.seed??g.puzzle.source?.seed??0;
+ const code=g.mode==='adventure'&&g.id?'lvl-'+g.id
+  :g.mechanic==='expert'?'exp-'+seedVal
+  :g.mode==='daily'?'daily-'+String(g.mechanic).replace('daily-','')+'-'+seedVal
+  :g.mode==='workout'?'workout-'+g.workoutStep+'-'+(g.difficulty||2)+'-'+seedVal
+  :String(g.mechanic).startsWith('endless-')?'endless-'+(Number(String(g.mechanic).split('-')[1]||0)+1)+'-'+seedVal
+  :[g.world,g.mechanic,g.difficulty,seedVal].join('-');
  const isLiveWeb=typeof location!=='undefined'&&location.protocol.startsWith('http')&&!['localhost','127.0.0.1','[::1]'].includes(location.hostname);
  const shareUrl=isLiveWeb?(location.origin+location.pathname+'#c='+code):(appConfig.playStoreUrl||'');
- const starText=g.mode==='practice'?'Solved':'★'.repeat(stars)+'☆'.repeat(3-stars);
+ const starText=g.mode==='practice'?'Practice Clear':'★'.repeat(stars)+'☆'.repeat(3-stars);
  const lines=[
-  '🧠 Mindfinity · '+modeLabel,
+  'Mindfinity · '+modeLabel,
   g.puzzle.title+' · '+starText,
-  tilesEmoji,
-  '⚡ '+b.moves+(b.moves===1?' move':' moves')+' · 💡 '+g.hints+(g.hints===1?' hint':' hints')+(state.settings.showTimer?' · ⏱️ '+sec+'s':'')+(streakNow?' · 🔥 '+streakNow+'d streak':'')
+  b.moves+(b.moves===1?' move':' moves')+' · '+g.hints+(g.hints===1?' hint':' hints')+(state.settings.showTimer?' · '+sec+'s':'')+(streakNow?' · '+streakNow+'d streak':'')
  ];
  if(shareUrl)lines.push(shareUrl);
  return {modeLabel,puzzleTitle:g.puzzle.title,stars,moves:b.moves,hints:g.hints,sec,streak:streakNow,tilesEmoji,shareUrl,text:lines.join('\n')};
@@ -702,29 +849,25 @@ function buildShareData(g,stars,sec){
 function renderShareCardHtml(d){
  const cells=d.modeLabel==='Practice'?['on','on','spark']:[1,2,3].map(i=>i<=d.stars?'on':'off').concat(d.stars===3&&d.hints===0?['spark']:[]);
  const blocks=cells.map(c=>'<i class="scBlock '+c+'"></i>').join('');
- return '<div class="shareCard" aria-label="Shareable result card"><div class="scTop"><span class="scBrand">'+icon('stars')+' Mindfinity</span><span class="scMode">'+esc(d.modeLabel)+'</span></div><div class="scTitle">'+esc(d.puzzleTitle)+'</div><div class="scRow"><span class="scStars">'+(d.modeLabel==='Practice'?'Practice Clear':'★'.repeat(d.stars)+'☆'.repeat(3-d.stars))+'</span><span class="scBlocks">'+blocks+'</span></div><div class="scMeta"><span>'+d.moves+' moves</span><span>'+d.hints+' hints</span>'+(state.settings.showTimer?'<span>'+d.sec+'s</span>':'')+(d.streak?'<span class="scStreak">🔥 '+d.streak+'d streak</span>':'')+'</div></div>';
+ return '<div class="shareCard" aria-label="Shareable result card"><div class="scTop"><span class="scBrand">Mindfinity</span><span class="scMode">'+esc(d.modeLabel)+'</span></div><div class="scTitle">'+esc(d.puzzleTitle)+'</div><div class="scRow"><span class="scStars">'+(d.modeLabel==='Practice'?'Practice Clear':'★'.repeat(d.stars)+'☆'.repeat(3-d.stars))+'</span><span class="scBlocks">'+blocks+'</span></div><div class="scMeta"><span>'+d.moves+' moves</span><span>'+d.hints+' hints</span>'+(state.settings.showTimer?'<span>'+d.sec+'s</span>':'')+(d.streak?'<span class="scStreak">'+d.streak+'d streak</span>':'')+'</div></div>';
 }
 async function exportShareCardPng(d){
  const canvas=document.createElement('canvas');canvas.width=900;canvas.height=500;
  const ctx=canvas.getContext('2d');if(!ctx)return null;
- const grad=ctx.createLinearGradient(0,0,900,500);
- grad.addColorStop(0,'#191432');grad.addColorStop(0.55,'#35226d');grad.addColorStop(1,'#5c38c7');
- ctx.fillStyle=grad;ctx.beginPath();ctx.roundRect(0,0,900,500,36);ctx.fill();
- ctx.strokeStyle='rgba(255,255,255,0.16)';ctx.lineWidth=3;ctx.stroke();
- ctx.fillStyle='rgba(255,255,255,0.08)';
- for(let x=48;x<880;x+=36)for(let y=48;y<480;y+=36){ctx.beginPath();ctx.arc(x,y,1.5,0,Math.PI*2);ctx.fill();}
- ctx.fillStyle='#dcd2ff';ctx.font='700 26px "Outfit", sans-serif';ctx.fillText('MINDFINITY · '+d.modeLabel.toUpperCase(),54,78);
- ctx.fillStyle='#ffffff';ctx.font='700 54px "Outfit", sans-serif';ctx.fillText(d.puzzleTitle,54,158);
- ctx.fillStyle='#ffd25a';ctx.font='700 44px "Outfit", sans-serif';
+ ctx.fillStyle='#1c1a17';ctx.beginPath();ctx.roundRect(0,0,900,500,24);ctx.fill();
+ ctx.strokeStyle='#332f29';ctx.lineWidth=3;ctx.stroke();
+ ctx.fillStyle='#d4cfc5';ctx.font='700 24px system-ui, -apple-system, sans-serif';ctx.fillText('MINDFINITY · '+d.modeLabel.toUpperCase(),54,78);
+ ctx.fillStyle='#f6f3ec';ctx.font='700 54px system-ui, -apple-system, sans-serif';ctx.fillText(d.puzzleTitle,54,158);
+ ctx.fillStyle='#e8b84b';ctx.font='700 44px system-ui, -apple-system, sans-serif';
  ctx.fillText(d.modeLabel==='Practice'?'✓ Practice Clear':'★'.repeat(d.stars)+'☆'.repeat(3-d.stars),54,232);
  const bx0=54,by0=278;
  for(let i=0;i<4;i++){
-  ctx.fillStyle=i<d.stars?'#a78bfa':(i===3&&d.stars===3&&d.hints===0?'#ffd25a':'rgba(255,255,255,0.16)');
-  ctx.beginPath();ctx.roundRect(bx0+i*58,by0,44,44,10);ctx.fill();
+  ctx.fillStyle=i<d.stars?'#6b8cff':(i===3&&d.stars===3&&d.hints===0?'#e8b84b':'rgba(255,255,255,0.14)');
+  ctx.beginPath();ctx.roundRect(bx0+i*58,by0,44,44,8);ctx.fill();
  }
- ctx.fillStyle='rgba(255,255,255,0.14)';ctx.beginPath();ctx.roundRect(54,376,792,72,18);ctx.fill();
- ctx.fillStyle='#f3f0ff';ctx.font='600 24px "Plus Jakarta Sans", sans-serif';
- const metaText=d.moves+' moves   ·   '+d.hints+' hints'+(state.settings.showTimer?'   ·   '+d.sec+'s':'')+(d.streak?'   ·   🔥 '+d.streak+'-day streak':'');
+ ctx.fillStyle='rgba(255,255,255,0.08)';ctx.beginPath();ctx.roundRect(54,376,792,72,12);ctx.fill();
+ ctx.fillStyle='#f6f3ec';ctx.font='600 24px system-ui, -apple-system, sans-serif';
+ const metaText=d.moves+' moves   ·   '+d.hints+' hints'+(state.settings.showTimer?'   ·   '+d.sec+'s':'')+(d.streak?'   ·   '+d.streak+'-day streak':'');
  ctx.fillText(metaText,82,421);
  return await new Promise(res=>canvas.toBlob(res,'image/png'));
 }
@@ -733,17 +876,24 @@ function finish(){
  syncWakeLock();
  const {stars,coins,sec,masteredReview,firstToday,earned}=completeGame(g,state,{today,defaultsStats:defaults.stats,badges,unlockedFn:unlocked});
  pendingInterstitial=shouldTriggerInterstitial(g,state);
+ const rKey=retryKeyFor(g);if(rKey&&state.retryNonce?.[rKey])delete state.retryNonce[rKey];
  save();syncNotifications();worldTone(0,.15);setTimeout(()=>worldTone(2,.18),110);setTimeout(()=>worldTone(4,.28),230);if(earned.length)setTimeout(()=>worldTone(5,.3),380);vibrate([16,40,24,40,45]);renderGame();
  lastWinSummary=buildShareData(g,stars,sec);
  lastWinSummary.earnedCoins=coins;
  lastWinSummary.doubled=false;
+ lastWinSummary.masteredReview=masteredReview;
+ lastWinSummary.firstToday=firstToday;
+ lastWinSummary.earned=earned;
  showWinModal(g,p,b,stars,coins,sec,masteredReview,firstToday,earned);
 }
 function showWinModal(g,p,b,stars,coins,sec,masteredReview,firstToday,earned){
  const woNext=g.mode==='workout'&&g.workoutStep<2?btn('workout:'+(g.workoutStep+1),'Next workout ('+(g.workoutStep+2)+'/3)','play','primary'):'';
- const doubleBtn=coins>0&&!lastWinSummary?.doubled?btn('doubleWinCoins','Watch Ad · 2× Coins (+'+coins+')','coin','secondary doubleCoinBtn'):'';
+ const doubleBtn=coins>0&&!lastWinSummary?.doubled?btn('doubleWinCoins','2× Coins (Ad · +'+coins+')','','secondary doubleCoinBtn'):'';
  const shownCoins=lastWinSummary?.doubled?coins*2:coins;
- modal(g.mode==='adventure'&&g.id%100===0?'World complete!':g.mode==='workout'&&g.workoutStep===2?'Workout complete!':'Puzzle complete!','<div class="win"><span class="medal earned">'+icon('award')+'</span>'+(g.mode==='practice'?'':'<div class="winStars">'+'★'.repeat(stars)+'☆'.repeat(3-stars)+'</div>')+'<p>'+b.moves+(b.moves===1?' move':' moves')+' · '+g.hints+(g.hints===1?' hint':' hints')+(state.settings.showTimer?' · '+sec+'s':'')+'</p><b>'+icon('coin')+' '+shownCoins+' coins earned'+(lastWinSummary?.doubled?' (2×!)':'')+'</b>'+(masteredReview?'<p class="streakWin">'+icon('check')+' Tricky puzzle type mastered!</p>':'')+(firstToday?'<p class="streakWin">'+icon('calendar')+' '+playStreak().current+'-day streak · Today complete</p>':'')+(earned.length?'<p>Achievement unlocked · '+earned.join(', ')+'</p>':'')+renderShareCardHtml(lastWinSummary)+'<details class="conceptNote"><summary>Why this solution works</summary><p>'+esc(p.explanation)+'</p></details></div>',(woNext||(g.mode==='adventure'&&g.id<1200?btn('next','Next level','play','primary'):g.mode==='endless'||g.mode==='practice'?btn('another',g.guided?'Try independently':'Next puzzle','play','primary'):''))+doubleBtn+btn('replay','Replay','restart')+btn('share','Share Result','copy')+btn('saveCard','Save Card','upload')+btn(returnGame?'returnGame':g.mode==='adventure'?'worlds':'home',returnGame?'Resume adventure':g.mode==='adventure'?'World map':'Play hub'));
+ const winTitle=g.mode==='adventure'&&g.id%100===0?'World complete!':g.mode==='workout'&&g.workoutStep===2?'Workout complete!':g.mode==='endless'?'Round '+endlessRound+' cleared!':g.mode==='daily'?'Daily complete!':g.id?'Level '+g.id+' complete':'Puzzle complete';
+ const notes=[masteredReview?'Tricky puzzle cleared':null,firstToday?playStreak().current+'-day streak updated':null,earned.length?'Badge unlocked: '+earned.join(', '):null].filter(Boolean);
+ const statsRow='<div class="winStats"><div><strong>'+b.moves+'</strong><small>'+(b.moves===1?'Move':'Moves')+'</small></div><div><strong>'+g.errors+'</strong><small>'+(g.errors===1?'Mistake':'Mistakes')+'</small></div><div><strong>'+(g.mode==='practice'?'—':'+'+shownCoins)+'</strong><small>'+(g.mode==='practice'?'Practice':'Coins')+'</small></div></div>';
+ modal(winTitle,'<div class="win">'+(g.mode==='practice'?'':'<div class="winStars">'+'★'.repeat(stars)+'☆'.repeat(3-stars)+'</div>')+statsRow+(notes.length?'<p class="winNote">'+esc(notes.join(' · '))+'</p>':'')+'<details class="conceptNote"><summary>How it works</summary><p>'+esc(p.explanation)+'</p></details></div>',(woNext||(g.mode==='adventure'&&g.id<1200?btn('next','Next level','play','primary'):g.mode==='endless'||g.mode==='practice'?btn('another',g.guided?'Try solo':g.mode==='endless'?'Next round':'Next puzzle','play','primary'):''))+doubleBtn+btn('replay','Replay','restart')+btn('share','Share','copy')+btn(g.mode==='adventure'?'worlds':'home',g.mode==='adventure'?'World map':'Done'));
 }
 async function refreshRuntimeCache(){
  try{runtimeInfoCache=await readRuntimeAppInfo();if(page==='settings'&&settingsSub==='about')settings()}catch{}
@@ -772,27 +922,48 @@ function settings(sub=settingsSub){
 function startWorkout(step=0){
  const wo=todayWorkout();
  const idx=Number.isInteger(step)&&step>=0&&step<3?step:(wo.done<3?wo.done:0);
- const tracks=[[4,0,1],[10,11,3],[4,10,11]];
- const worldsOrder=tracks[hash(dateKey()+'/track')%tracks.length];
- const w=worldsOrder[idx],k=hash(dateKey()+'/wo/'+idx)%mechanics[w].length;
- const baseD=state.profile==='kids'||state.profile==='elder'?1:state.experience==='Pro'?3:2;
- const d=adaptiveDifficultyFor(w,k,baseD);
+ const w=[4,10,0][idx];
+ const d=state.profile==='kids'||state.profile==='elder'?1:state.experience==='Pro'?3:2;
+ const nonce=state.retryNonce?.['workout:'+dateKey()+':'+idx]||0;
  try{
-  const puzzle=fresh(w,k,d,hash(dateKey()+'/workout/'+idx),campaign);
-  startGame('workout',{world:w,mechanic:k,difficulty:d,puzzle,workoutStep:idx});
+  const woSeed=hash(dateKey()+'/workout/'+idx+(nonce?'/r/'+nonce:''));
+  const puzzle=workoutPuzzle(idx,woSeed,d);
+  startGame('workout',{world:w,mechanic:'workout-'+idx,difficulty:d,puzzle,workoutStep:idx,seed:woSeed});
  }catch{toast('Could not start workout puzzle.')}
 }
-function restart(){if(!game)return;const g=game;startGame(g.mode,{id:g.id,world:g.world,mechanic:g.mechanic,difficulty:g.difficulty,puzzle:g.puzzle,date:g.date,workoutStep:g.workoutStep});persist()}
-function leave(){if(page==='game'&&game&&!game.finished){pauseClock();persist()}}
+function restart(){
+ if(!game)return;
+ const g=game,keepPenalty=!g.finished&&g.mode!=='practice';
+ const prevErrors=keepPenalty?(g.errors||0):0,prevHints=keepPenalty?(g.hints||0):0;
+ let nextPuzzle=g.puzzle;
+ if(keepPenalty&&g.puzzle.kind==='memory'&&g.board.moves>0){
+  try{
+   if(g.mode==='workout')nextPuzzle=workoutPuzzle(g.workoutStep,randomSeed(),g.difficulty);
+   else if(Number.isInteger(g.world)&&Number.isInteger(g.mechanic))nextPuzzle=fresh(g.world,g.mechanic,g.difficulty,randomSeed(),campaign);
+  }catch{}
+ }
+ startGame(g.mode,{id:g.id,world:g.world,mechanic:g.mechanic,difficulty:g.difficulty,puzzle:nextPuzzle,date:g.date,workoutStep:g.workoutStep});
+ if(keepPenalty&&game){game.errors=prevErrors;game.hints=prevHints;renderGame();}
+ persist();
+}
+function leave(){if(page==='game'&&game){pauseClock();state.session=null;save()}}
 function returnToGame(){if(!returnGame)return;game=returnGame;returnGame=null;mode=game.mode;screen('game');resumeClock();activateBoard()}
-function promptPause(){pauseClock();modal('Paused','<p>'+esc(game.puzzle.title)+(game.id?' · Level '+game.id:'')+'</p>',btn('resume','Resume','play','primary')+btn('home','Play hub','home'))}
-function action(action){if(page==='home' && !state.player?.tourDone && ['continue','expert','practice','achievements'].includes(action) && document.getElementById?.('appTour')){state.player.tourDone=true;save()}const [a,param,param2]=action.split(':'),n=Number(param),n2=Number(param2);
+function promptPause(){pauseClock();modal('Paused','<p>'+esc(game.puzzle.title)+(game.id?' · Level '+game.id:'')+(game.board.moves>0?'<br><small class="muted">Leaving resets this puzzle.</small>':'')+'</p>',btn('resume','Resume','play','primary')+btn('restart','Restart','restart')+btn('quitGame','Quit'))}
+function exitActiveGame(){const m=game?.mode,w=game?.world,id=game?.id;state.session=null;save();game=null;returnGame=null;if(m==='adventure'&&w!=null)openWorld(w,id);else home()}
+function action(action){if(page==='home' && !state.player?.tourDone && ['continue','daily','expert','practice','achievements'].includes(action) && document.getElementById?.('appTour')){state.player.tourDone=true;save()}const [a,param,param2]=action.split(':'),n=Number(param),n2=Number(param2);
  if(a==='tile'||a==='choice'){move(a,n);return}
- if(a!=='mute')tone(430,.045);
- if(['home','worlds','achievements','settings','practice','daily','endless','world','level','continue','back','workout'].includes(a))leave();
+ if(['home','worlds','achievements','settings','practice','daily','endless','world','level','continue','workout'].includes(a))leave();
  switch(a){
  case 'home':home();break;
- case 'back':if(game?.mode==='adventure')openWorld(game.world,game.id);else home();break;
+ case 'back':
+  if(page==='game'&&game&&!game.finished&&game.board.moves>0){
+   pauseClock();
+   modal('Quit puzzle?','<p>Your moves on this level will be reset.</p>',btn('resume','Keep playing','play','primary')+btn('quitGame','Quit'));
+   break;
+  }
+  exitActiveGame();
+  break;
+ case 'quitGame':if(dialog.open)dialog.close();exitActiveGame();break;
  case 'worlds':openWorld(levelPlan(unlocked()).world);break;
  case 'world':openWorld(n);break;
  case 'mapNext':case 'mapPrev':{
@@ -828,6 +999,11 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
  case 'onbFinish':captureOnboardingInputs();if(!validateOnboardingStep(0)||!validateOnboardingStep(1)||!validateOnboardingStep(2))break;completeOnboardingWizard();break;
  case 'onbEnterHub':{
   clearTimeout(celebrateTimer);onboardCelebrating=false;
+  if(state.player?.startAt==='category'){
+   const wIdx=Number(state.player.focusWorld)||0;
+   configure('practice',wIdx,0);
+   break;
+  }
   home();
   break;
  }
@@ -860,7 +1036,7 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   toast(t.name+' unlocked and equipped!');settings();break;
  }
  case 'notes':if(game&&supportsNotes(game.puzzle)){game.notesMode=!game.notesMode;renderGame()}break;
- case 'level':returnGame=null;level(n,true);break;
+ case 'level':returnGame=null;level(n);break;
  case 'achievements':achievements();break;
  case 'dnaCompare':dnaShowBaseline=!dnaShowBaseline;achievements();break;
  case 'practiceSkill':returnGame=null;configure('practice',Number.isFinite(n)?n:0,0);break;
@@ -870,9 +1046,16 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
  case 'setSub':settings(param||null);refreshRuntimeCache();break;
  case 'settingsBack':settings(null);break;
  case 'appearance':{
-  state.settings.appearance=param;
-  if(param==='light'){state.theme=state.lastLightTheme||'classic'}
-  else if(param==='dark'){state.theme=state.lastDarkTheme||'midnight';state.unlockedThemes.midnight=true}
+  if(param==='light'){
+   state.settings.appearance='light';
+   state.theme=state.lastLightTheme||'classic';
+  }else if(param==='dark'){
+   const darkTheme=state.lastDarkTheme&&state.unlockedThemes?.[state.lastDarkTheme]?state.lastDarkTheme:(state.unlockedThemes?.midnight?'midnight':state.unlockedThemes?.neon?'neon':null);
+   if(darkTheme){state.settings.appearance='dark';state.theme=darkTheme;}
+   else{toast('Unlock Midnight Dark (40 coins) or Neon Arcade in Board Themes below.');break;}
+  }else{
+   state.settings.appearance=param||'system';
+  }
   save();settings();break;
  }
  case 'fontScale':{const sc=Number(param)||1;state.settings.fontScale=sc;state.settings.largeText=sc>=1.15;save();settings();break}
@@ -926,12 +1109,14 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   break;
  }
  case 'rateApp':{
+  if(runWithParentalGate('rateApp'))break;
   if(appConfig.playStoreUrl&&typeof window!=='undefined'){window.open?.(appConfig.playStoreUrl,'_blank','noopener');break}
   toast('Play Store link not configured yet in dist/config.js.');break;
  }
  case 'shareApp':{
+  if(runWithParentalGate('shareApp'))break;
   const url=appConfig.playStoreUrl||(typeof location!=='undefined'&&location.protocol.startsWith('http')?location.origin+location.pathname:'');
-  const txt='Train your mind with Mindfinity — 1,200 offline logic, math, word, and memory puzzles! '+(url||'');
+  const txt='Mindfinity — 1,200 offline logic, math, word, and memory puzzles. '+(url||'');
   if(navigator.share)navigator.share({title:'Mindfinity',text:txt,url:url||undefined}).catch(()=>{});
   else if(navigator.clipboard?.writeText)navigator.clipboard.writeText(txt.trim()).then(()=>toast('App invite copied!'));
   else toast(txt);
@@ -944,7 +1129,7 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   save();music();syncNotifications();dialog.close();toast('Settings restored to defaults.');settings();break;
  }
  case 'mute':state.settings.mute=!state.settings.mute;save();nav();music();if(page==='settings')settings();break;
- case 'continue':{if(!state.experience){const nameEl=$('#playerName');if(nameEl){state.player??={...defaults.player};if(!state.player.nameLocked)state.player.name=nameEl.value.trim().slice(0,24);if(state.player.name)state.player.nameLocked=true}const dobEl=$('#playerDob');if(dobEl?.value){const dAge=ageFromDob(dobEl.value);if(dAge!=null){state.player.dob=dobEl.value;const agId=ageGroupFromAge(dAge);const agObj=ageGroups.find(x=>x.id===agId);if(agObj){state.player.ageGroup=agObj.id;applyProfile(agObj.profile)}}}const profEl=$('#playerProfession');if(profEl?.value)state.player.profession=profEl.value;const favEl=$('#favCategory');if(favEl)state.player.focusWorld=Number(favEl.value)||0;const streakChk=$('#onboardStreakNotif');if(streakChk){state.settings.notifStreakSaver=!!streakChk.checked;if(streakChk.checked)state.settings.notifDaily=true;syncNotifications()}const choice=$('#experience').value;setExperience(state.profile==='kids'||state.profile==='elder'?'Beginner':choice);if(choice==='Skip'&&!state.profile){home();return}if(state.player?.startAt==='category'){const wIdx=Number(state.player.focusWorld)||0;configure('practice',wIdx,0);setup.difficulty=state.experience==='Pro'?3:state.experience==='Intermediate'?2:1;setup.guided=state.experience==='Beginner';begin();return}}level(Math.min(state.last,unlocked()),true);break}
+ case 'continue':{if(!state.experience){const nameEl=$('#playerName');if(nameEl){state.player??={...defaults.player};if(!state.player.nameLocked)state.player.name=nameEl.value.trim().slice(0,24);if(state.player.name)state.player.nameLocked=true}const dobEl=$('#playerDob');if(dobEl?.value){const dAge=ageFromDob(dobEl.value);if(dAge!=null){state.player.dob=dobEl.value;const agId=ageGroupFromAge(dAge);const agObj=ageGroups.find(x=>x.id===agId);if(agObj){state.player.ageGroup=agObj.id;applyProfile(agObj.profile)}}}const profEl=$('#playerProfession');if(profEl?.value)state.player.profession=profEl.value;const favEl=$('#favCategory');if(favEl)state.player.focusWorld=Number(favEl.value)||0;const streakChk=$('#onboardStreakNotif');if(streakChk){state.settings.notifStreakSaver=!!streakChk.checked;if(streakChk.checked)state.settings.notifDaily=true;syncNotifications()}const choice=$('#experience').value;setExperience(state.profile==='kids'||state.profile==='elder'?'Beginner':choice);if(choice==='Skip'&&!state.profile){home();return}if(state.player?.startAt==='category'){const wIdx=Number(state.player.focusWorld)||0;configure('practice',wIdx,0);setup.difficulty=state.experience==='Pro'?3:state.experience==='Intermediate'?2:1;setup.guided=state.experience==='Beginner';begin();return}}level(Math.min(state.last,unlocked()));break}
  case 'practice':case 'daily':case 'endless':returnGame=null;configure(a,a==='endless'?-1:0);break;
  case 'difficulty':setup.difficulty=n;setupScreen();break;
  case 'guided':setup.guided=!!n;setupScreen();break;
@@ -960,6 +1145,7 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   modal('Loading Hint Reward','<p id="adStatusText">Preparing short sponsored break…</p>','');
   showRewardedAd({
    adUnitId:appConfig.admobRewardedHintId||'',
+   childDirected:isKidsMode(),
    onTick:sec=>{const el=$('#adStatusText');if(el)el.textContent='Reward unlocking in '+sec+'s…';}
   }).then(r=>{
    if(r.rewarded){
@@ -967,7 +1153,7 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
     save();
     toast('+'+HINT_AD_REWARD+' Hints unlocked! ('+state.hintBalance+' left)');
    }else{
-    toast('Ad was closed early — no hints added.');
+    toast(r.unavailable?'Rewarded ads are not configured in this build yet.':'Ad was closed early — no hints added.');
    }
    dialog.close();resumeClock();renderGame();
   });
@@ -979,6 +1165,7 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   modal('Doubling Coins','<p id="adStatusText">Preparing short sponsored break…</p>','');
   showRewardedAd({
    adUnitId:appConfig.admobRewardedCoinsId||'',
+   childDirected:isKidsMode(),
    onTick:sec=>{const el=$('#adStatusText');if(el)el.textContent='2× Coins unlocking in '+sec+'s…';}
   }).then(r=>{
    if(r.rewarded){
@@ -987,11 +1174,11 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
     save();nav();
     toast('2× Coins! +'+bonus+' bonus coins added.');
    }else{
-    toast('Ad closed early — coins not doubled.');
+    toast(r.unavailable?'Rewarded ads are not configured in this build yet.':'Ad closed early — coins not doubled.');
    }
    if(game){
     const b=game.board;
-    showWinModal(game,game.puzzle,b,lastWinSummary.stars,bonus,lastWinSummary.sec,false,false,[]);
+    showWinModal(game,game.puzzle,b,lastWinSummary.stars,bonus,lastWinSummary.sec,!!lastWinSummary.masteredReview,!!lastWinSummary.firstToday,lastWinSummary.earned||[]);
    }else dialog.close();
   });
   break;
@@ -1002,6 +1189,7 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   modal('Recover Your Streak','<p id="adStatusText">Preparing short sponsored break…</p>','');
   showRewardedAd({
    adUnitId:appConfig.admobRewardedStreakId||'',
+   childDirected:isKidsMode(),
    onTick:sec=>{const el=$('#adStatusText');if(el)el.textContent='Streak recovery in '+sec+'s…';}
   }).then(r=>{
    dialog.close();
@@ -1011,13 +1199,39 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
     save();nav();home();
     toast('Streak recovered!');
    }else{
-    toast('Ad closed early — streak not recovered.');
+    toast(r.unavailable?'Rewarded ads are not configured in this build yet.':'Ad closed early — streak not recovered.');
    }
   });
   break;
  }
- case 'openStore':openStore();break;
+ case 'parentalGateVerify':{
+  const val=Number($('#parentGateAns')?.value);
+  if(!parentalGate||val!==parentalGate.answer){
+   toast('Incorrect answer — ask a parent or guardian to try again.');
+   break;
+  }
+  const nextAct=parentalGate.nextAct;
+  parentalGate=null;
+  dialog.close();
+  if(nextAct==='openStore')openStore();
+  else if(nextAct==='rateApp'){
+   if(appConfig.playStoreUrl&&typeof window!=='undefined')window.open?.(appConfig.playStoreUrl,'_blank','noopener');
+   else toast('Play Store link not configured yet in dist/config.js.');
+  }else if(nextAct==='shareApp'){
+   const url=appConfig.playStoreUrl||(typeof location!=='undefined'&&location.protocol.startsWith('http')?location.origin+location.pathname:'');
+   const txt='Mindfinity — 1,200 offline logic, math, word, and memory puzzles. '+(url||'');
+   if(navigator.share)navigator.share({title:'Mindfinity',text:txt,url:url||undefined}).catch(()=>{});
+   else if(navigator.clipboard?.writeText)navigator.clipboard.writeText(txt.trim()).then(()=>toast('App invite copied!'));
+   else toast(txt);
+  }
+  break;
+ }
+ case 'openStore':if(!runWithParentalGate('openStore'))openStore();break;
  case 'buyPack':{
+  if(!isBillingConfigured()){
+   toast('Google Play Billing is not connected yet.');
+   break;
+  }
   const res=applyStorePack(param,state);
   if(!res.ok){
    if(res.reason==='already_owned')toast('You already own Remove Ads!');
@@ -1034,19 +1248,30 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
  case 'undo':if(game.busy||game.finished)return;if(game.history.length){game.board=game.history.pop();game.hintStage=0;game.hint='';game.mark=-1;tone(392,.05);setTimeout(()=>tone(311,.06),55);persist();renderGame()}else toast('There are no moves to undo.');break;
  case 'restart':if(state.settings.confirmRestart&&game&&!game.finished&&game.board.moves>0){pauseClock();modal('Restart puzzle?','<p>Your current moves on this board will be cleared.</p>',btn('resume','Keep playing','play','primary')+btn('confirmRestart','Restart puzzle','restart'))}else restart();break;
  case 'confirmRestart':dialog.close();restart();break;
- case 'replay':restart();break;
+ case 'replay':if(dialog.open)dialog.close();restart();break;
+ case 'retryFresh':{
+  if(dialog.open)dialog.close();
+  if(!game)break;
+  const g=game;
+  if(g.mode==='adventure'){level(g.id);break}
+  if(g.mode==='workout'){startWorkout(g.workoutStep);break}
+  if(g.puzzle.rule==='crossSums'&&g.mechanic==='expert'){openExpert();break}
+  begin();
+  break;
+ }
  case 'learn':pauseClock();returnGame=game;configure('practice',game.world,game.mechanic);break;
  case 'returnGame':returnToGame();break;
- case 'another':if(game.puzzle.rule==='crossSums'){openExpert();break}if(game.guided)setup.guided=false;begin();break;
+ case 'another':if(game.mechanic==='expert'){openExpert();break}if(game.mode==='endless'&&game.finished)endlessRound++;if(game.guided)setup.guided=false;begin();break;
  case 'next':{
   const nextId=game.id+1;
   if(pendingInterstitial&&!state.adsRemoved){
    pendingInterstitial=false;
    save();
    interstitialAbort=new AbortController();
-   modal('Quick Break','<p id="adStatusText">Next level loading in 3s…</p>',btn('skipInterstitial','Skip Ad','right','secondary'));
+   modal('Quick Break','<p id="adStatusText">Next level loading in 3s…</p>','');
    showInterstitialAd({
     adUnitId:appConfig.admobInterstitialId||'',
+    childDirected:isKidsMode(),
     signal:interstitialAbort.signal,
     onTick:sec=>{const el=$('#adStatusText');if(el)el.textContent='Next level loading in '+sec+'s…';}
    }).then(()=>{
@@ -1063,7 +1288,16 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   if(interstitialAbort)interstitialAbort.abort();
   break;
  }
- case 'untimed':dialog.close();game.timed=false;resumeClock();activateBoard();break;
+ case 'untimed':dialog.close();game.timed=false;nav();resumeClock();activateBoard();break;
+ case 'buyHintCoins':{
+  if(state.coins<20){toast('Need '+(20-state.coins)+' more coins for +2 Hints.');break}
+  state.coins-=20;
+  state.hintBalance=(state.hintBalance==null?3:Math.max(0,Math.floor(Number(state.hintBalance)||0)))+2;
+  save();nav();tone(523,.1);setTimeout(()=>tone(659,.14),90);vibrate([10,20,14]);
+  toast('+2 Hints unlocked! ('+state.hintBalance+' left)');
+  if(dialog.open)openStore();
+  break;
+ }
  case 'buyShield':{
   const res=buyStreakShield(state);
   if(!res.ok){
@@ -1073,6 +1307,7 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
   }
   save();nav();tone(523,.1);setTimeout(()=>tone(659,.14),90);vibrate([10,20,14]);
   toast('Streak Shield activated! ('+res.shields+'/'+MAX_SHIELDS+')');
+  if(dialog.open)openStore();
   if(page==='home')home();else if(page==='achievements')achievements();
   break;
  }
@@ -1108,11 +1343,11 @@ function action(action){if(page==='home' && !state.player?.tourDone && ['continu
  case 'fullscreen':(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast('Fullscreen is unavailable in this window.'));break;
  }}
 
-document.addEventListener('click',ev=>{const el=ev.target.closest('[data-act]');if(el&&!el.disabled){action(el.dataset.act);if(state.settings.music&&!musicTick)music()}});
+document.addEventListener('click',ev=>{const el=ev.target.closest('[data-act]');if(el&&!el.disabled){const act=el.dataset.act;if(!act.startsWith('tile:')&&!act.startsWith('choice:'))uiTap();action(act)}});
 document.addEventListener('input',ev=>{if(ev.target.id==='playerName'){state.player??={...defaults.player};if(state.player.nameLocked&&state.player.name)return;state.player.name=ev.target.value.slice(0,24);save()}});
-document.addEventListener('change',ev=>{const el=ev.target;if(el.id==='category'){setup.world=+el.value;setup.mechanic=0;setupScreen()}if(el.id==='mechanic')setup.mechanic=+el.value;if(el.id==='changeExperience'){setExperience(el.value);settings()}if(el.id==='playerName'&&el.value.trim()&&page==='settings'&&!state.player?.nameLocked){state.player.nameLocked=true;save();settings();toast('Profile name saved and locked.')}if(el.id==='playerDob'||el.id==='changeDob'){const age=ageFromDob(el.value);if(el.value&&age==null){toast('Please enter a valid date of birth.');return}state.player??={...defaults.player};state.player.dob=el.value||'';const agId=ageGroupFromAge(age);if(agId&&page!=='settings'){const ag=ageGroups.find(x=>x.id===agId);if(ag){state.player.ageGroup=ag.id;applyProfile(ag.profile)}}save();if(page==='settings')settings();else home()}if(el.id==='playerProfession'||el.id==='changeProfession'){state.player??={...defaults.player};state.player.profession=el.value;save()}if(el.id==='favCategory'||el.id==='changeFocusWorld'){state.player??={...defaults.player};state.player.focusWorld=Number(el.value)||0;save();if(page==='home')home()}if(el.id==='onboardStreakNotif'){state.settings.notifStreakSaver=!!el.checked;if(el.checked)state.settings.notifDaily=true;save();syncNotifications()}if(el.id==='experience'){state.player??={...defaults.player};state.player.pendingExp=el.value;save();home();return}if(el.dataset.setting){const key=el.dataset.setting,val=el.type==='time'?el.value:el.type==='checkbox'?el.checked:+el.value;state.settings[key]=val;if(key==='largeText')state.settings.fontScale=val?Math.max(1.15,state.settings.fontScale||1):1;if(key==='autoSave'&&!val)state.session=null;save();music();nav();if(['notifDaily','notifWorkout','notifStreakSaver','notifTime','quietEnabled','quietStart','quietEnd'].includes(key))syncNotifications(true);if(page==='settings')settings()}});
-dialog.addEventListener('cancel',ev=>{if(game&&page==='game'){ev.preventDefault();if(game.finished)home();else if(game.timed&&elapsed()>=180000)action('untimed');else action('resume')}});
-document.addEventListener('keydown',ev=>{if(page!=='game'||!game||dialog.open||ev.ctrlKey||ev.metaKey||ev.altKey)return;const p=game.puzzle,b=game.board;if(ev.key==='Escape'){ev.preventDefault();action('pause');return}
+document.addEventListener('change',ev=>{const el=ev.target;if(el.id==='category'){setup.world=+el.value;setup.mechanic=0;setupScreen()}if(el.id==='mechanic')setup.mechanic=+el.value;if(el.id==='changeExperience'){setExperience(el.value);settings()}if(el.id==='playerName'&&el.value.trim()&&page==='settings'&&!state.player?.nameLocked){state.player.nameLocked=true;save();settings();toast('Profile name saved and locked.')}if(el.id==='playerDob'||el.id==='changeDob'){const age=ageFromDob(el.value);if(el.value&&age==null){toast('Please enter a valid date of birth.');return}state.player??={...defaults.player};state.player.dob=el.value||'';const agId=ageGroupFromAge(age);if(agId&&page!=='settings'){const ag=ageGroups.find(x=>x.id===agId);if(ag){state.player.ageGroup=ag.id;applyProfile(ag.profile)}}save();if(page==='settings')settings();else home()}if(el.id==='playerProfession'||el.id==='changeProfession'){state.player??={...defaults.player};state.player.profession=el.value;save()}if(el.id==='favCategory'||el.id==='changeFocusWorld'){state.player??={...defaults.player};state.player.focusWorld=Number(el.value)||0;save();if(page==='home')home()}if(el.id==='onboardStreakNotif'){state.settings.notifStreakSaver=!!el.checked;if(el.checked)state.settings.notifDaily=true;save();syncNotifications()}if(el.id==='experience'){state.player??={...defaults.player};state.player.pendingExp=el.value;save();home();return}if(el.dataset.setting){uiTap();const key=el.dataset.setting,val=el.type==='time'?el.value:el.type==='checkbox'?el.checked:+el.value;state.settings[key]=val;if(key==='largeText')state.settings.fontScale=val?Math.max(1.15,state.settings.fontScale||1):1;if(key==='autoSave'&&!val)state.session=null;save();music();nav();if(['notifDaily','notifWorkout','notifStreakSaver','notifTime','quietEnabled','quietStart','quietEnd'].includes(key))syncNotifications(true);if(page==='settings')settings()}});
+dialog.addEventListener('cancel',ev=>{if(interstitialAbort){ev.preventDefault();return}if(game&&page==='game'){ev.preventDefault();if(game.finished){if(dialog.open)dialog.close();exitActiveGame();}else if(game.timed&&elapsed()>=180000)action('untimed');else action('resume')}});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&page==='home'&&!dialog.open&&document.getElementById?.('appTour')){ev.preventDefault();action('tourFinish');return}if(page!=='game'||!game||dialog.open||ev.ctrlKey||ev.metaKey||ev.altKey)return;const p=game.puzzle,b=game.board;if(ev.key==='Escape'){ev.preventDefault();action('pause');return}
  const k=ev.key.toLowerCase();
  if(k==='h'){ev.preventDefault();action('hint');return}
  if(k==='n'&&supportsNotes(p)){ev.preventDefault();action('notes');return}
@@ -1129,40 +1364,56 @@ document.addEventListener('keydown',ev=>{if(page!=='game'||!game||dialog.open||e
   }
  }
  if(p.kind==='fill'&&/^\d$/.test(ev.key)){
-  const i=p.choices.indexOf(ev.key);
-  if(i>=0)move('choice',i);
-  else if(ev.key!=='0'&&!p.choices.some(c=>/^\d+$/.test(c))){const idx=Number(ev.key)-1;if(idx<p.choices.length)move('choice',idx)}
+  const allSingle=p.choices.every(c=>/^\d$/.test(c));
+  if(allSingle){const i=p.choices.indexOf(ev.key);if(i>=0)move('choice',i)}
+  else if(ev.key!=='0'){const idx=Number(ev.key)-1;if(idx<p.choices.length)move('choice',idx)}
  }
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&page==='game'&&game&&!game.finished&&!game.paused)promptPause();syncWakeLock()});
+document.addEventListener('click',music);
+document.addEventListener('visibilitychange',()=>{music();if(document.hidden&&page==='game'&&game&&!game.finished&&!game.paused)promptPause();syncWakeLock()});
 window.addEventListener('pagehide',()=>{if(page==='game')persist()});
 setInterval(()=>{if(page==='game'&&game?.timed&&!game.paused&&!game.finished){const node=$('#timer');if(node)node.textContent=timeText();if(elapsed()>=180000){pauseClock();modal('Time is up','<p>Continue this puzzle at your own pace, or start a new timed round.</p>',btn('untimed','Keep playing','play','primary')+btn('another','New round'))}}},300);
 let displayedDate=dateKey();
+function pruneRetryNonces(){
+ if(!state.retryNonce)return;
+ const today=dateKey();
+ for(const k of Object.keys(state.retryNonce)){
+  if((k.startsWith('daily:')&&k!=='daily:'+today)||(k.startsWith('workout:')&&!k.startsWith('workout:'+today+':')))delete state.retryNonce[k];
+ }
+}
 function refreshDate(){
  const now=dateKey();
  if(now===displayedDate)return;
  displayedDate=now;
+ pruneRetryNonces();
+ if(reconcileStreakShields(state,now)>0)save();
  if(page==='home')home();
  if(page==='setup'&&mode==='daily')setupScreen();
 }
+pruneRetryNonces();
 window.addEventListener('focus',refreshDate);
 setInterval(refreshDate,60000);
 style();home();
 setTimeout(()=>$('#appSplash')?.classList?.add('hide'),state.settings.reduced?0:780);
 function openSharedChallenge(){
  const h=typeof location!=='undefined'?location.hash:'';
- const m=h.match(/^#c=((?:lvl-\d{1,4}|exp-\d{1,10}|\d{1,2}-\d{1,2}-[123]-\d{1,10}))$/);if(!m)return;
+ const m=h.match(/^#c=((?:lvl-\d{1,4}|exp-\d{1,10}|daily-[0-2]-\d{1,10}|workout-[0-2]-[123]-\d{1,10}|endless-[1-4]-\d{1,10}|\d{1,2}-\d{1,2}-[123]-\d{1,10}))$/);if(!m)return;
  const parts=m[1].split('-');
  if(parts[0]==='lvl'){const id=Number(parts[1]);if(id>=1&&id<=1200){if(id<=unlocked())level(id);else if(campaign[id-1])startGame('practice',campaign[id-1]);}}
  else if(parts[0]==='exp'){const seed=Number(parts[1])>>>0;openExpert(seed);}
+ else if(parts[0]==='daily'){const k=Number(parts[1]),seed=Number(parts[2])>>>0;startGame('practice',{world:k===1?3:0,mechanic:'daily-'+k,difficulty:3,seed,puzzle:dailyPuzzle(k,seed)});}
+ else if(parts[0]==='workout'){const s=Number(parts[1]),d=Number(parts[2]),seed=Number(parts[3])>>>0;startGame('practice',{world:[4,10,0][s]||0,mechanic:'workout-'+s,difficulty:d,seed,puzzle:workoutPuzzle(s,seed,d)});}
+ else if(parts[0]==='endless'){const r=Number(parts[1]),seed=Number(parts[2])>>>0;startGame('practice',{world:[0,3,0,10][(r-1)%4]||0,mechanic:'endless-'+(r-1),difficulty:2,seed,puzzle:endlessSpecial(r,seed)});}
  else if(parts.length===4){const [w,k,d,seed]=parts.map(Number);if(mechanics[w]?.[k])try{startGame('practice',{world:w,mechanic:k,difficulty:Math.max(1,Math.min(3,d||1)),puzzle:fresh(w,k,Math.max(1,Math.min(3,d||1)),seed>>>0,campaign)})}catch{}}
 }
 const capApp=typeof window!=='undefined'?window.Capacitor?.Plugins?.App:null;
 capApp?.addListener?.('backButton',()=>{
- if(dialog.open){if(game?.finished)home();else action('resume');return}
+ if(interstitialAbort)return;
+ if(dialog.open){if(game?.finished){dialog.close();exitActiveGame();}else action('resume');return}
  if(page==='game'){action('back');return}
  if(page==='settings'&&settingsSub){settings(null);return}
  if(page!=='home'){home();return}
+ if(document.getElementById?.('appTour')){action('tourFinish');return}
  capApp.exitApp?.();
 });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(state.settings.appearance==='system'){style();if(page==='settings')settings()}});

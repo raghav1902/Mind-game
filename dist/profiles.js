@@ -7,11 +7,11 @@ export const PROFILE_KEYS = [
 ];
 
 export const rankTitleFor = done =>
-  done >= 900 ? 'Mindfinity Grandmaster'
-  : done >= 500 ? 'Logic Architect'
-  : done >= 200 ? 'Pattern Scholar'
-  : done >= 50 ? 'Puzzle Explorer'
-  : 'Curious Beginner';
+  done >= 900 ? 'Master'
+  : done >= 500 ? 'Strategist'
+  : done >= 200 ? 'Tactician'
+  : done >= 50 ? 'Solver'
+  : 'Starter';
 
 export const ageGroups = [
   { id: 'kids', label: 'Kids (<13)', short: 'Kids', profile: 'kids' },
@@ -23,7 +23,7 @@ export const ageGroups = [
 export const profiles = {
   kids: { label: 'Kids (6–12)', short: 'Kids Mode', desc: 'Larger text, relaxed pace, guided hints & voice help.' },
   learner: { label: 'Learner (13–45)', short: 'Learner Mode', desc: 'Balanced progression, streaks & timed rounds.' },
-  elder: { label: 'Elder (50+)', short: 'Elder Comfort', desc: 'Large clear tiles, no timer & daily brain walk.' }
+  elder: { label: 'Elder (50+)', short: 'Elder Comfort', desc: 'Large clear tiles, no timer & daily workout.' }
 };
 
 export function ageFromDob(dobStr, refDate = new Date()) {
@@ -114,7 +114,7 @@ export function buildDefaultState(dateStr, defaultReduced = false) {
       appearance: 'light',
       fontScale: 1,
       effects: true,
-      music: false,
+      music: true,
       mute: false,
       haptics: true,
       largeText: false,

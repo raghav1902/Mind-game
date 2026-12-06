@@ -1,12 +1,12 @@
 {
   "name": "Mindfinity · Puzzle Arcade",
   "short_name": "Mindfinity",
-  "description": "1,000-level offline-ready brain puzzle & learning app for all ages.",
+  "description": "1,200-level offline-ready brain puzzle & learning app for all ages.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f9f9fc",
-  "theme_color": "#7048da",
+  "background_color": "#f2f4f7",
+  "theme_color": "#2648c7",
   "icons": [
     {
       "src": "./icon-192.png",

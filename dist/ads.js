@@ -11,8 +11,8 @@ export const STORE_PACKS = [
     id: 'starter',
     title: 'Starter Bundle',
     price: '₹99',
-    badge: 'Best Value',
-    desc: 'Remove forced ads + 500 Coins + 25 Hints + 3 Streak Shields',
+    badge: 'Bundle',
+    desc: 'No forced ads + 500 coins, 25 hints, and 3 shields',
     coins: 500,
     hints: 25,
     shields: 3,
@@ -20,10 +20,10 @@ export const STORE_PACKS = [
   },
   {
     id: 'remove_ads',
-    title: 'Remove Ads Pack',
+    title: 'Remove Ads',
     price: '₹149',
     badge: 'Ad-Free',
-    desc: 'No interstitial ads forever + 10 Bonus Hints',
+    desc: 'Remove interstitial ads + 10 bonus hints',
     coins: 0,
     hints: 10,
     shields: 0,
@@ -31,10 +31,10 @@ export const STORE_PACKS = [
   },
   {
     id: 'hints_25',
-    title: '25 Hints Bundle',
+    title: '25 Hints',
     price: '₹49',
-    badge: 'Popular',
-    desc: '+25 Hints to solve tough Sudoku, Maze & Logic levels',
+    badge: '',
+    desc: '25 extra hints for any puzzle',
     coins: 0,
     hints: 25,
     shields: 0,
@@ -42,10 +42,10 @@ export const STORE_PACKS = [
   },
   {
     id: 'coins_500',
-    title: '500 Coins Pack',
+    title: '500 Coins',
     price: '₹49',
     badge: '',
-    desc: '+500 Coins for Streak Shields & Premium Board Themes',
+    desc: '500 coins for board themes and streak shields',
     coins: 500,
     hints: 0,
     shields: 0,
@@ -53,18 +53,56 @@ export const STORE_PACKS = [
   }
 ];
 
-export async function showRewardedAd({ adUnitId = '', onTick } = {}) {
+export function isLocalPreview() {
+  const cap = typeof window !== 'undefined' ? window.Capacitor : null;
+  if (cap?.isNativePlatform?.()) return false;
+  if (typeof location === 'undefined') return false;
+  return ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+}
+
+export function isBillingConfigured() {
+  const cap = typeof window !== 'undefined' ? window.Capacitor : null;
+  return Boolean(cap?.Plugins?.Billing || cap?.Plugins?.Purchases);
+}
+
+async function configureAdMobPrivacy(AdMob, childDirected) {
+  if (!AdMob || typeof AdMob.setRequestConfiguration !== 'function') return;
+  try {
+    await AdMob.setRequestConfiguration(
+      childDirected
+        ? { tagForChildDirectedTreatment: true, tagForUnderAgeOfConsent: true, maxAdContentRating: 'G' }
+        : { tagForChildDirectedTreatment: false, tagForUnderAgeOfConsent: false }
+    );
+  } catch {}
+}
+
+export async function showRewardedAd({ adUnitId = '', childDirected = false, onTick } = {}) {
   const cap = typeof window !== 'undefined' ? window.Capacitor : null;
   const AdMob = cap?.Plugins?.AdMob;
 
   if (AdMob && adUnitId && typeof AdMob.prepareRewardVideoAd === 'function') {
+    let rewardEarned = typeof AdMob.addListener !== 'function';
+    let listener = null;
     try {
-      await AdMob.prepareRewardVideoAd({ adId: adUnitId });
-      await AdMob.showRewardVideoAd();
-      return { rewarded: true, simulated: false };
+      await configureAdMobPrivacy(AdMob, childDirected);
+      if (typeof AdMob.addListener === 'function') {
+        listener = await AdMob.addListener('onRewardedVideoAdReward', () => {
+          rewardEarned = true;
+        });
+      }
+      await AdMob.prepareRewardVideoAd({ adId: adUnitId, ...(childDirected ? { npa: true } : {}) });
+      const result = await AdMob.showRewardVideoAd();
+      if (result && (result.amount > 0 || result.type)) rewardEarned = true;
+      return { rewarded: rewardEarned, simulated: false };
     } catch {
       return { rewarded: false, simulated: false };
+    } finally {
+      try { await listener?.remove?.(); } catch {}
     }
+  }
+
+  if (!isLocalPreview()) {
+    return { rewarded: false, simulated: false, unavailable: true };
   }
 
   for (let sec = 3; sec > 0; sec--) {
@@ -93,18 +131,23 @@ export function shouldTriggerInterstitial(game, state) {
   return false;
 }
 
-export async function showInterstitialAd({ adUnitId = '', onTick, signal } = {}) {
+export async function showInterstitialAd({ adUnitId = '', childDirected = false, onTick, signal } = {}) {
   const cap = typeof window !== 'undefined' ? window.Capacitor : null;
   const AdMob = cap?.Plugins?.AdMob;
 
   if (AdMob && adUnitId && typeof AdMob.prepareInterstitial === 'function') {
     try {
-      await AdMob.prepareInterstitial({ adId: adUnitId });
+      await configureAdMobPrivacy(AdMob, childDirected);
+      await AdMob.prepareInterstitial({ adId: adUnitId, ...(childDirected ? { npa: true } : {}) });
       await AdMob.showInterstitial();
       return { shown: true, simulated: false };
     } catch {
       return { shown: false, simulated: false };
     }
+  }
+
+  if (!isLocalPreview()) {
+    return { shown: false, simulated: false };
   }
 
   for (let sec = 3; sec > 0; sec--) {

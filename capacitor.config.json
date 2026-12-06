@@ -7,6 +7,10 @@
     "backgroundColor": "#f9f9fc",
     "allowMixedContent": false
   },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#f9f9fc"
+  },
   "server": {
     "androidScheme": "https"
   }

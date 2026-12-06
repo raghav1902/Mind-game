@@ -25,13 +25,13 @@
       <p class="lead">Effective date: December 2026 · HyperByte Studios · Application ID: <code>com.hyperbytestudios.mindfinity</code></p>
       <div class="panel" style="gap:12px">
         <h2 style="margin:0">1. Privacy Policy &amp; Local-Only Architecture</h2>
-        <p style="margin:0;line-height:1.6">Mindfinity is an offline-first brain puzzle and learning app for all ages. Mindfinity has no user accounts, no advertisements, no behavioral analytics SDKs, and transmits zero personal or gameplay data to any developer server.</p>
+        <p style="margin:0;line-height:1.6">Mindfinity is an offline-first brain puzzle and learning app for all ages. Mindfinity has no user accounts, no developer-operated tracking servers, and stores all puzzle progress locally on your device. When optional AdMob ads or Google Play Billing packs are enabled in release builds, those Google Play Services handle ad delivery and purchase verification under Google’s privacy terms.</p>
 
         <h2 style="margin:8px 0 0">2. On-Device Profile &amp; Gameplay Data</h2>
         <p style="margin:0;line-height:1.6">All optional profile entries (display name, avatar, age group, skill level, daily goal, joining date) and gameplay state (stars, coins, streaks, unlocked themes, Mind DNA skill profile, recent mistake review queue, and notification/accessibility preferences) are stored locally in browser/WebView storage under key <code>mindfinity.v1</code>, alongside offline bundle caching via Service Worker Cache Storage.</p>
 
         <h2 style="margin:8px 0 0">3. Android Auto Backup &amp; Permissions Audit</h2>
-        <p style="margin:0;line-height:1.6">The Android manifest declares <code>android:allowBackup="true"</code>. If you enable Android device backup on your phone, Google Android OS may include local app storage in your encrypted personal OS backup; Mindfinity itself has no server access to it. Permissions in <code>AndroidManifest.xml</code> are limited to:</p>
+        <p style="margin:0;line-height:1.6">The Android manifest declares <code>android:allowBackup="false"</code> so local game saves and entitlements are not exposed via Android ADB/cloud backups. Permissions in <code>AndroidManifest.xml</code> are limited to:</p>
         <ul style="margin:0;padding-left:18px;line-height:1.6">
           <li><strong>INTERNET:</strong> Declared for the Capacitor local WebView container (no external tracking or ad calls).</li>
           <li><strong>VIBRATE:</strong> Used for optional move/win haptic feedback when Haptics is enabled.</li>
@@ -39,7 +39,7 @@
         </ul>
 
         <h2 style="margin:8px 0 0">4. Children’s Privacy</h2>
-        <p style="margin:0;line-height:1.6">When Under-13 / Kids Mode is selected, Mindfinity operates identically offline with zero tracking, zero ads, and zero external links inside puzzle screens.</p>
+        <p style="margin:0;line-height:1.6">When Under-13 / Kids Mode is selected, Mindfinity enforces a Parental Gate before Store purchases or external links, disables behavioral/personalized ads, and requests strictly child-directed (G-rated) ad content if ads are enabled.</p>
 
         <h2 style="margin:8px 0 0">5. Learning Disclaimer (Mind DNA)</h2>
         <p style="margin:0;line-height:1.6">Mind DNA six-axis metrics, Brain Rank, and performance trends reflect in-game puzzle accuracy, hint independence, difficulty, and pacing solely for personal learning and entertainment. They are not an IQ score, medical advice, or cognitive/clinical diagnosis.</p>

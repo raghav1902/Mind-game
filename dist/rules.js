@@ -1,15 +1,15 @@
 import {pathStep,solvePath,complexHint,slideHint} from './late.js';
 
 const controls = {
-  fill: 'Select any empty space, then choose its value. You can fill the spaces in any order.',
-  sequence: 'Tap one tile at a time in the required order.',
-  memory: 'Watch the flashes, then repeat them in order. In Practice, Watch again replays the remaining steps.',
-  pairs: 'Reveal two tiles at a time. A matching pair stays face up.',
-  rotate: 'Each tap turns one tile clockwise by a quarter turn.',
-  swap: 'Select a tile, then select the tile to exchange with it.',
-  slide: 'Tap a tile directly beside the empty space to slide it. Diagonal moves are unavailable.',
-  path: 'Start at S. Tap adjacent squares, trace a path, or use the arrow keys to reach G.',
-  manipulate: 'Follow the board rule below. Undo takes back your last input.'
+  fill: 'Tap an empty square, then pick a value.',
+  sequence: 'Tap tiles in the right order.',
+  memory: 'Watch the flashes, then repeat the pattern.',
+  pairs: 'Flip two tiles to find matching pairs.',
+  rotate: 'Tap a tile to turn it clockwise.',
+  swap: 'Tap two tiles to swap them.',
+  slide: 'Tap a tile next to the gap to slide it.',
+  path: 'Start at S and trace a path to G.',
+  manipulate: 'Follow the rule below. Undo reverses your last move.'
 };
 
 export function moveLimit(puzzle) {
@@ -28,8 +28,8 @@ export function moveLimit(puzzle) {
 }
 
 export function starsFor(game) {
-  if (game.hints > 2) return 1;
-  return game.hints === 0 && game.errors <= 1 && game.board.moves <= moveLimit(game.puzzle) ? 3 : 2;
+  if (game.hints > 2 || game.errors >= 2) return 1;
+  return game.hints === 0 && game.errors === 0 && game.board.moves <= moveLimit(game.puzzle) ? 3 : 2;
 }
 
 export function ruleText(game) {
@@ -38,14 +38,13 @@ export function ruleText(game) {
   if (p.limit) text.push('Each step uses one move. Undo restores that move.');
   text.push('Keyboard shortcuts: H for Hint, N for Notes (on grid puzzles), Z or U for Undo, Esc for Pause.');
   if (game.mode === 'practice') {
-    text.push('Practice is unscored. Hints, retries and the sample solution are free.');
+    text.push('Practice is unscored with unlimited tries, free hints, and sample solutions.');
   } else {
-    text.push('Earn three stars with zero hints, at most one mistake and at most ' + moveLimit(p) +
-      ' moves. Completing with up to two hints earns at least two stars. Every finish earns a star.');
+    text.push('You have 3 tries per puzzle — 3 mistakes end the round. Earn 3★ with zero mistakes, zero hints, and at most ' + moveLimit(p) + ' moves.');
     if (p.kind === 'pairs') text.push('A mismatched pair counts as two reveals. Exploring a pair does not count as a mistake.');
     if (game.mode === 'adventure') text.push('Each new best star earns 5 coins. Finishing a world for the first time adds 100 coins.');
     if (game.mode === 'daily') text.push('The first completion of today’s puzzle earns 25 coins.');
-    text.push('The first three hints are free. Later hints cost one coin while coins are available. At zero coins you can still ask for help.');
+    text.push('You start with three free hints. When your hint balance reaches zero, watch a rewarded ad or visit the Store to refill.');
   }
   return text;
 }
@@ -82,13 +81,20 @@ export function boardClue(puzzle, board, index) {
   if (!Number.isInteger(index) || index < 0 || puzzle.kind !== 'fill') return puzzle.clue;
   const w = puzzle.columns;
   const row = Math.floor(index / w), col = index % w;
-  if (puzzle.rule === 'crossSums') {
+  if (puzzle.rule === 'crossSums' || puzzle.rule === 'productSums') {
     let hole=0;
     const values=puzzle.tiles.map(v=>v===null?Number(board.filled[hole++]||0):Number(v));
     const used=values.filter(v=>v>0);
     const across=[0,1,2].reduce((sum,j)=>sum+values[row*w+j],0);
-    const down=[0,1,2].reduce((sum,j)=>sum+values[j*w+col],0);
+    const colVals=[0,1,2].map(j=>values[j*w+col]);
     const rowLeft=Number(puzzle.tiles[row*w+3].slice(2))-across;
+    if (puzzle.rule === 'productSums') {
+      const colTarget=Number(puzzle.tiles[12+col].slice(2));
+      const downProd=colVals.reduce((p,v)=>v>0?p*v:p,1);
+      return 'Row '+(row+1)+' still needs '+rowLeft+' across its gaps; column '+(col+1)+' multiplies toward '+colTarget+
+        ' (currently '+downProd+'). Available: '+puzzle.choices.filter(v=>!used.includes(Number(v))).join(', ')+'.';
+    }
+    const down=colVals.reduce((sum,v)=>sum+v,0);
     const colLeft=Number(puzzle.tiles[12+col].slice(2))-down;
     return 'Row '+(row+1)+' still needs '+rowLeft+' across its gaps; column '+(col+1)+' needs '+colLeft+
       '. Test an unused digit against both totals. Available: '+puzzle.choices.filter(v=>!used.includes(Number(v))).join(', ')+'.';
@@ -111,8 +117,9 @@ export function boardClue(puzzle, board, index) {
     const colVals = Array.from({length:size}, (_,y) => cells[y*size+col]);
     const r0 = rowVals.filter(v => v === '0').length, r1 = rowVals.filter(v => v === '1').length;
     const c0 = colVals.filter(v => v === '0').length, c1 = colVals.filter(v => v === '1').length;
-    return 'Row ' + (row+1) + ' has ' + r0 + ' zeros and ' + r1 + ' ones (needs ' + (size/2) + ' each). Column ' +
-      (col+1) + ' has ' + c0 + ' zeros and ' + c1 + ' ones. Watch for pairs like 00 or 11.';
+    const z = n => n === 1 ? '1 zero' : n + ' zeros', o = n => n === 1 ? '1 one' : n + ' ones';
+    return 'Row ' + (row+1) + ' has ' + z(r0) + ' and ' + o(r1) + ' (needs ' + (size/2) + ' each). Column ' +
+      (col+1) + ' has ' + z(c0) + ' and ' + o(c1) + '. Avoid 00 or 11 pairs where forbidden.';
   }
   if (puzzle.rule === 'mirror' || puzzle.rule === 'cipher') {
     const partnerCol = w - 1 - col;
@@ -136,7 +143,8 @@ export function boardClue(puzzle, board, index) {
     const cells = puzzle.tiles.map(v => v === null ? Number(board.filled[hole++] || 0) : Number(v));
     const rowSum = [0,1,2].reduce((s,c) => s + cells[row*3+c], 0);
     const rowGaps = [0,1,2].filter(c => puzzle.tiles[row*3+c] === null && board.filled[puzzle.tiles.slice(0,row*3+c).filter(x=>x===null).length] == null).length;
-    return 'Row ' + (row+1) + ' currently totals ' + rowSum + ' across ' + (3-rowGaps) + ' filled cell(s). Subtract from the magic target sum.';
+    const filled = 3 - rowGaps;
+    return 'Row ' + (row+1) + ' adds to ' + rowSum + ' across ' + filled + (filled === 1 ? ' square' : ' squares') + '. Subtract from the target sum.';
   }
   if (puzzle.gridRule) {
     const {size,boxRows,boxCols,relations} = puzzle.gridRule;
@@ -149,17 +157,17 @@ export function boardClue(puzzle, board, index) {
     }));
     const digits = Array.from({length:size}, (_,i) => String(i+1)).filter(v=>!used.has(v));
     const rel = relations?.find(r => r.a === index || r.b === index);
-    const relNote = rel ? ' Also check ' + (rel.sum !== undefined
-      ? 'R' + (1+Math.floor(rel.a/w)) + 'C' + (1+rel.a%w) + ' + R' + (1+Math.floor(rel.b/w)) + 'C' + (1+rel.b%w) + ' = ' + rel.sum + '.'
-      : 'R' + (1+Math.floor(rel.a/w)) + 'C' + (1+rel.a%w) + ' < R' + (1+Math.floor(rel.b/w)) + 'C' + (1+rel.b%w) + '.') : '';
-    return 'For row ' + (row+1) + ', column ' + (col+1) + ', check the digits already used in its row, column' +
-      (boxRows ? ' and box' : '') + '. ' + (digits.length===1 ? 'Only one digit remains.' :
-      'The remaining candidates are ' + digits.join(', ') + '. Compare the other gaps and any placement rules.') + relNote;
+    const relNote = rel ? ' Clue: ' + (rel.sum !== undefined
+      ? 'row ' + (1+Math.floor(rel.a/w)) + ' col ' + (1+rel.a%w) + ' + row ' + (1+Math.floor(rel.b/w)) + ' col ' + (1+rel.b%w) + ' = ' + rel.sum + '.'
+      : 'row ' + (1+Math.floor(rel.a/w)) + ' col ' + (1+rel.a%w) + ' < row ' + (1+Math.floor(rel.b/w)) + ' col ' + (1+rel.b%w) + '.') : '';
+    return 'Check row ' + (row+1) + ', column ' + (col+1) + ': ' + (digits.length === 1
+      ? 'only ' + digits[0] + ' is left'
+      : 'could be ' + digits.join(', ')) + ' (checking row, column' + (boxRows ? ' & box' : '') + ').' + relNote;
   }
   return puzzle.clue;
 }
 
-export const supportsNotes = p => p.kind === 'fill' && !!(p.gridRule || p.binaryRule || p.rule === 'crossSums');
+export const supportsNotes = p => p.kind === 'fill' && !!(p.gridRule || p.binaryRule || p.rule === 'crossSums' || p.rule === 'productSums');
 
 export function nextHole(p, b) {
   return p.answer.findIndex((_, i) => b.filled[i] == null);
@@ -193,7 +201,7 @@ export function stepHintText(p, b, index, stage) {
     if (stage === 3) return 'Start at the nearest printed number. Count forward or backward by one jump per arrow.';
     return text;
   }
-  if (stage === 2) return 'Look at the highlighted tile.';
+  if (stage === 2) return 'Check the highlighted square.';
   if (stage === 3) {
     if (p.kind === 'fill') return text + ' Place ' + p.answer[b.selected >= 0 ? b.selected : nextHole(p, b)] + ' here.';
     if (p.kind === 'swap') return 'Move ' + p.answer[index] + ' to position ' + (index + 1) + '. Select the matching tile and its destination.';

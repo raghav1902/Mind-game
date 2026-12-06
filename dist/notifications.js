@@ -3,15 +3,15 @@ import { ageFromDob, ageGroupFromAge, effectiveReminderTime } from './profiles.j
 export { ageFromDob, ageGroupFromAge };
 
 const DAILY_HOOKS = [
-  (name, focus) => [`Good day, ${name}! Your ${focus} warm-up is ready`, 'Solve today’s Daily Challenge (+25 coins) to keep your brain sharp.'],
-  (name, focus) => [`Fresh puzzles unlocked, ${name}`, `Take 3 minutes on ${focus} and protect your daily streak.`],
-  (name) => [`Your Mindfinity Brain Walk awaits, ${name}`, 'Memory, Words, and Logic — finish all 3 pillars for +30 bonus coins!'],
-  (name, focus, rank) => [`${rank} ${name}, ready to level up?`, `One clean ${focus} win boosts your Mind DNA today.`]
+  (name, focus) => [`${name}, today’s ${focus} puzzle is ready`, 'Solve today’s Daily Challenge for +25 coins.'],
+  (name, focus) => [`Daily puzzle ready, ${name}`, `Play a quick ${focus} round to keep your streak going.`],
+  (name) => [`3-round workout ready, ${name}`, 'Memory, Words, and Logic — finish all 3 for +30 coins.'],
+  (name, focus, rank) => [`${rank} ${name}`, `Try a ${focus} round today.`]
 ];
 
-export function buildNotificationPlan({ state, todaySolved = false, streakCount = 0, focusName = 'Logic & Puzzles', hardestMech = '', rank = 'Curious Beginner', now = new Date() }) {
+export function buildNotificationPlan({ state, todaySolved = false, streakCount = 0, focusName = 'Logic & Puzzles', hardestMech = '', rank = 'Starter', now = new Date() }) {
   const s = state.settings || {};
-  const name = (state.player?.name || '').trim() || 'Explorer';
+  const name = (state.player?.name || '').trim() || 'Player';
   const eff = effectiveReminderTime(s);
   const [prefH, prefM] = eff.time.split(':').map(Number);
 
@@ -31,33 +31,33 @@ export function buildNotificationPlan({ state, todaySolved = false, streakCount 
       body,
       schedule: { on: { hour: prefH, minute: prefM }, isExactNotification: false }
     });
-    previews.push({ tag: 'Daily Spark · ' + eff.time, title, body });
+    previews.push({ tag: 'Daily · ' + eff.time, title, body });
   }
 
   if (s.notifWorkout) {
-    const title = '5-Minute Brain Walk';
-    const body = `Hey ${name}, 3 quick rounds across Memory, Words & Logic (+30 coins)!`;
+    const title = 'Daily Workout';
+    const body = `${name}, 3 quick rounds across Memory, Words & Logic (+30 coins).`;
     notifications.push({
       id: 102,
       title,
       body,
       schedule: { on: { hour: prefH, minute: Math.min(59, prefM + 2) }, isExactNotification: false }
     });
-    previews.push({ tag: 'Brain Workout · ' + eff.time, title, body });
+    previews.push({ tag: 'Workout · ' + eff.time, title, body });
   }
 
   if (s.notifStreakSaver) {
     if (!todaySolved) {
       let title, body;
       if (streakCount >= 3) {
-        title = `Don't lose your ${streakCount}-day streak, ${name}!`;
-        body = `One quick puzzle before midnight keeps your ${streakCount}-day streak alive.`;
+        title = `Keep your ${streakCount}-day streak, ${name}`;
+        body = `Finish one puzzle before midnight to keep your ${streakCount}-day streak.`;
       } else if (streakCount >= 1) {
-        title = `Your ${streakCount}-day streak needs you, ${name}`;
-        body = `Solve just 1 puzzle today to reach a ${streakCount + 1}-day streak!`;
+        title = `${streakCount}-day streak reminder`;
+        body = `Solve 1 puzzle today for a ${streakCount + 1}-day streak.`;
       } else {
-        title = `2 minutes for your mind today, ${name}?`;
-        body = `Start a fresh streak in ${focusName} — your brain will thank you.`;
+        title = `Play a quick puzzle today?`;
+        body = `Start a new streak in ${focusName}.`;
       }
       const targetAt = new Date(now);
       targetAt.setHours(savH, savM, 0, 0);
@@ -68,24 +68,24 @@ export function buildNotificationPlan({ state, todaySolved = false, streakCount 
         body,
         schedule: { at: targetAt, isExactNotification: false }
       });
-      previews.push({ tag: 'Streak Saver · ' + saverBase.time, title, body });
+      previews.push({ tag: 'Streak · ' + saverBase.time, title, body });
     }
 
     // 36h inactivity comeback alert (automatically pushed forward each time a puzzle is finished)
     const comebackAt = new Date(now.getTime() + 36 * 3600 * 1000);
     const cbTitle = streakCount > 0
-      ? `Your ${streakCount}-day streak is slipping away, ${name}!`
-      : `Quick brain spark waiting, ${name}`;
+      ? `Your ${streakCount}-day streak is waiting`
+      : `Ready for a puzzle, ${name}?`;
     const cbBody = hardestMech
-      ? `Come back and conquer ${hardestMech} in a 2-minute guided round!`
-      : `Jump back into ${focusName} — 1 puzzle restores your momentum.`;
+      ? `Try ${hardestMech} again in Practice mode.`
+      : `Jump back into ${focusName} with a quick round.`;
     notifications.push({
       id: 104,
       title: cbTitle,
       body: cbBody,
       schedule: { at: comebackAt, isExactNotification: false }
     });
-    previews.push({ tag: 'Inactivity Rescue (+36h if idle)', title: cbTitle, body: cbBody });
+    previews.push({ tag: 'Comeback (+36h)', title: cbTitle, body: cbBody });
   }
 
   return { notifications, previews, effectiveTime: eff.time, shifted: eff.shifted, saverTime: saverBase.time };

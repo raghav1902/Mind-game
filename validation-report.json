@@ -10,18 +10,18 @@
     "3": 486
   },
   "categories": {
-    "Number Kingdom": 100,
-    "Pattern Valley": 100,
-    "Sudoku Universe": 100,
-    "Logic Island": 100,
-    "Memory Forest": 100,
-    "Shape City": 100,
-    "Connection World": 100,
-    "Mind Maze": 100,
-    "Puzzle Galaxy": 100,
+    "Numbers": 100,
+    "Patterns": 100,
+    "Grids": 100,
+    "Deduction": 100,
+    "Recall": 100,
+    "Geometry": 100,
+    "Circuits": 100,
+    "Labyrinths": 100,
+    "Sequences": 100,
     "Mastermind": 100,
-    "Word Meadow": 100,
-    "Focus Peak": 100
+    "Lexicon": 100,
+    "Focus": 100
   },
   "structuralFamilies": 596,
   "mechanics": 84

@@ -82,20 +82,21 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
       ['about', 'info', '#64748b', 'About', appConfig.appName + ' v' + runtimeInfo.version + ' · ' + appConfig.developerName]
     ];
 
+    const initial = esc((pl.name || 'P').trim().charAt(0).toUpperCase());
     return '<div class="settings">' +
       '<h1 class="pageTitle">Settings</h1>' +
       '<section class="setProfileHero">' +
-        '<div class="avatarBadge big">' + icon(pl.avatar || 'stars') + '</div>' +
+        '<div class="avatarBadge big initialBadge">' + initial + '</div>' +
         '<div class="grow">' +
-          '<div class="spread"><strong>' + esc(pl.name || 'Explorer') + '</strong><span class="badge">' + esc(rank) + '</span></div>' +
+          '<div class="spread"><strong>' + esc(pl.name || 'Explorer') + '</strong><small class="meta">' + esc(rank) + '</small></div>' +
           '<small class="meta">' + esc(ageObj.label) + ' · ★ ' + starsTotal + ' · ' + state.coins + ' coins · Joined ' + esc(pl.joinedAt || '') + '</small>' +
         '</div>' +
         '<button class="secondary compactBtn" data-act="setSub:profile">Manage</button>' +
       '</section>' +
       '<div class="setCardList">' +
-      groups.map(([key, ic, clr, title, summary]) =>
+      groups.map(([key, ic, , title, summary]) =>
         '<button class="setRow" data-act="setSub:' + key + '">' +
-          '<span class="setIco" style="color:' + clr + ';background:' + clr + '18">' + icon(ic) + '</span>' +
+          '<span class="setIco">' + icon(ic) + '</span>' +
           '<span class="setBody"><strong>' + title + '</strong><small>' + esc(summary) + '</small></span>' +
           '<span class="setChev">' + icon('right') + '</span>' +
         '</button>'
@@ -112,9 +113,10 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
       ? '<label class="field"><span class="spread"><span>Display name</span><em class="lockPill">' + icon('lock') + ' Locked</em></span><input id="playerName" class="appInput lockedInput" type="text" value="' + esc(pl.name) + '" readonly aria-readonly="true"><small class="muted">Name is permanently set after onboarding.</small></label>'
       : '<label class="field">Display name<input id="playerName" class="appInput" type="text" maxlength="24" placeholder="Explorer" value="' + esc(pl.name) + '"><small class="muted">Locked once onboarding or profile naming is confirmed.</small></label>';
 
+    const initial = esc((pl.name || 'P').trim().charAt(0).toUpperCase());
     return '<div class="settings">' +
       '<div class="setBannerCard">' +
-        '<div class="avatarBadge big">' + icon(pl.avatar || 'stars') + '</div>' +
+        '<div class="avatarBadge big initialBadge">' + initial + '</div>' +
         '<div class="grow"><h2>' + esc(pl.name || 'Explorer') + '</h2>' +
         '<small class="meta">' + esc(rank) + (pl.profession ? ' · ' + esc(pl.profession) : '') + (derivedAge != null ? ' · Age ' + derivedAge : '') + ' · ' + done + ' / 1,200 levels · Joined ' + esc(pl.joinedAt || '') + '</small></div>' +
       '</div>' +
@@ -151,7 +153,7 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
       '<section class="settingsGroup"><h2>Audio &amp; Haptics</h2><div class="panel">' +
         swRow(s, 'effects', 'Sound effects', 'Soft chimes for taps, hints and wins') +
         '<label class="setting"><span><strong>Effects volume</strong><small>' + s.effectsVolume + '%</small></span><input type="range" min="0" max="100" value="' + s.effectsVolume + '" data-setting="effectsVolume"></label>' +
-        swRow(s, 'music', 'Background music', 'Gentle ambient notes while open') +
+        swRow(s, 'music', 'Background music', 'Play Tide Pool across the app') +
         '<label class="setting"><span><strong>Music volume</strong><small>' + s.musicVolume + '%</small></span><input type="range" min="0" max="100" value="' + s.musicVolume + '" data-setting="musicVolume"></label>' +
         swRow(s, 'mute', 'Mute all audio') +
         swRow(s, 'haptics', 'Haptic feedback', 'Vibration pulse on moves and puzzle completion') +
@@ -162,7 +164,7 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
     const wakeSupport = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
     return '<div class="settings">' +
       '<section class="settingsGroup"><h2>Difficulty &amp; Pacing</h2><div class="panel">' +
-        swRow(s, 'adaptiveDifficulty', 'Adaptive difficulty', 'Automatically balances Endless & Brain Workout difficulty using Mind DNA & recent mistakes') +
+        swRow(s, 'adaptiveDifficulty', 'Adaptive difficulty', 'Adjusts puzzle difficulty using your recent accuracy and mistakes') +
         swRow(s, 'relaxedMode', 'Relaxed gameplay', 'Turn off countdown timers in Endless mode') +
         swRow(s, 'showTimer', 'Show countdown timer', 'Display the clock during timed Endless sessions') +
       '</div></section>' +
@@ -174,11 +176,9 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
         swRow(s, 'tutorial', 'Tutorial tips', 'Show a quick how-to-play card on first visit to a mechanic') +
         '<div class="actions">' + btn('resetTutorials', 'Reset seen tutorials', 'restart') + '</div>' +
       '</div></section>' +
-      '<section class="settingsGroup"><h2>Session &amp; Display</h2><div class="panel">' +
-        swRow(s, 'autoSave', 'Auto-save & resume', 'Save mid-puzzle board moves locally so you can resume anytime') +
-        (state.session ? '<div class="setting"><span><strong>Saved puzzle in progress</strong><small>Level ' + esc(state.session.id) + '</small></span>' + btn('clearSession', 'Discard saved board', 'trash', 'secondary compactBtn') + '</div>' : '') +
-        (wakeSupport ? swRow(s, 'keepAwake', 'Keep screen awake', 'Keep the display on while solving a puzzle') : '') +
-      '</div></section></div>';
+      (wakeSupport ? '<section class="settingsGroup"><h2>Display</h2><div class="panel">' +
+        swRow(s, 'keepAwake', 'Keep screen awake', 'Keep the display on while solving a puzzle') +
+      '</div></section>' : '') + '</div>';
   }
 
   if (sub === 'notifications') {
@@ -189,26 +189,26 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
       '<div class="notifPreviewItem"><small class="notifTag">' + esc(p.tag) + '</small><strong>' + esc(p.title) + '</strong><span>' + esc(p.body) + '</span></div>'
     ).join('');
     return '<div class="settings">' +
-      '<section class="settingsGroup"><h2>Reminder Status</h2><div class="panel">' +
-        '<div class="spread"><strong>Local Notifications</strong><span class="badge">' + (hasPlugin ? 'Android Native Ready' : 'Web Preview Mode') + '</span></div>' +
+      '<section class="settingsGroup"><h2>Status</h2><div class="panel">' +
+        '<div class="spread"><strong>Local Notifications</strong><small class="meta">' + (hasPlugin ? 'Device ready' : 'Web preview') + '</small></div>' +
         '<small class="muted">' +
           (anyOn
-            ? 'Active schedule: ' + esc(eff.time) + (eff.shifted ? ' (adjusted outside Quiet Hours)' : '') + (s.notifStreakSaver ? ' · Streak Guard at ' + esc(notifPlan?.saverTime || '20:00') : '') + ' · 100% on-device with no backend server.'
-            : 'All reminders are turned off. Enable smart streak or daily reminders below.') +
+            ? 'Scheduled at ' + esc(eff.time) + (eff.shifted ? ' (shifted past Quiet Hours)' : '') + (s.notifStreakSaver ? ' · Streak reminder at ' + esc(notifPlan?.saverTime || '20:00') : '') + ' · Stored on this device.'
+            : 'All reminders are off.') +
         '</small>' +
       '</div></section>' +
-      '<section class="settingsGroup"><h2>Smart Schedules</h2><div class="panel">' +
-        swRow(s, 'notifStreakSaver', 'Smart Streak Saver alerts', 'Evening alert if you haven’t played today, plus a gentle comeback nudge after 36 hours') +
-        swRow(s, 'notifDaily', 'Daily challenge reminder', 'Tailored morning/custom prompt using your favorite category and rank') +
-        swRow(s, 'notifWorkout', 'Brain workout reminder', 'Daily nudge for your 5-minute 3-stage Brain Walk') +
-        '<label class="setting"><span><strong>Preferred reminder time</strong><small>Local device time (24h)</small></span><input class="timeInput" type="time" value="' + esc(s.notifTime || '09:00') + '" data-setting="notifTime"></label>' +
+      '<section class="settingsGroup"><h2>Reminders</h2><div class="panel">' +
+        swRow(s, 'notifStreakSaver', 'Streak reminder', 'Evening alert if you haven’t played today') +
+        swRow(s, 'notifDaily', 'Daily puzzle', 'Reminder for today’s daily puzzle') +
+        swRow(s, 'notifWorkout', 'Daily workout', 'Reminder for your 3-round daily workout') +
+        '<label class="setting"><span><strong>Reminder time</strong><small>Local time (24h)</small></span><input class="timeInput" type="time" value="' + esc(s.notifTime || '09:00') + '" data-setting="notifTime"></label>' +
       '</div></section>' +
-      '<section class="settingsGroup"><h2>Quiet Hours &amp; Test</h2><div class="panel">' +
-        swRow(s, 'quietEnabled', 'Enable quiet hours', 'Shifts daily & streak alerts safely outside your rest window') +
+      '<section class="settingsGroup"><h2>Quiet Hours</h2><div class="panel">' +
+        swRow(s, 'quietEnabled', 'Quiet hours', 'Pause reminders during your rest hours') +
         '<label class="setting"><span><strong>Quiet start</strong></span><input class="timeInput" type="time" value="' + esc(s.quietStart || '22:00') + '" data-setting="quietStart"></label>' +
         '<label class="setting"><span><strong>Quiet end</strong></span><input class="timeInput" type="time" value="' + esc(s.quietEnd || '07:00') + '" data-setting="quietEnd"></label>' +
-        (previews ? '<div class="notifPreviewBox"><small class="fieldLabel">Upcoming Personalized Messages</small>' + previews + '</div>' : '') +
-        '<div class="actions">' + btn('notifTest', 'Preview live notification', 'bell', 'primary') + '</div>' +
+        (previews ? '<div class="notifPreviewBox"><small class="fieldLabel">Upcoming Messages</small>' + previews + '</div>' : '') +
+        '<div class="actions">' + btn('notifTest', 'Send test reminder', 'bell', 'primary') + '</div>' +
       '</div></section></div>';
   }
 
@@ -216,13 +216,13 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
     const scaleOpts = [[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'XL']];
     const cvOpts = [['none', 'Standard'], ['deut', 'Red-Green Aid'], ['trit', 'Blue-Yellow Aid']];
     return '<div class="settings">' +
-      '<section class="settingsGroup"><h2>All-Ages Comfort Presets</h2><div class="panel">' +
+      '<section class="settingsGroup"><h2>Display Presets</h2><div class="panel">' +
         '<div class="seg threeCol">' +
           btn('profile:kids', 'Kids Mode', '', state.profile === 'kids' ? 'on' : '') +
           btn('profile:learner', 'Learner', '', state.profile === 'learner' ? 'on' : '') +
           btn('profile:elder', 'Senior Comfort', '', state.profile === 'elder' ? 'on' : '') +
         '</div>' +
-        '<small class="muted">' + (state.profile ? esc(profiles[state.profile].desc) : 'Presets configure large text, voice read-aloud, larger touch targets, and relaxed pacing automatically.') + '</small>' +
+        '<small class="muted">' + (state.profile ? esc(profiles[state.profile].desc) : 'Presets adjust text size, voice read-aloud, tap targets, and pacing.') + '</small>' +
       '</div></section>' +
       '<section class="settingsGroup"><h2>Vision &amp; Touch</h2><div class="panel">' +
         '<div class="field">Font size<div class="seg fourCol">' + scaleOpts.map(([val, lbl]) => btn('fontScale:' + val, lbl, '', Math.abs((s.fontScale || 1) - val) < 0.03 ? 'on' : '')).join('') + '</div></div>' +
@@ -244,12 +244,12 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
     const licRows = appConfig.openSourceLicenses.map(l => '<li><strong>' + esc(l.name) + '</strong> (' + esc(l.license) + ') · ' + esc(l.author) + '</li>').join('');
 
     return '<div class="settings">' +
-      '<section class="settingsGroup"><h2>Legal, Safety &amp; Transparency</h2><div class="panel legalAcc">' +
-        '<details><summary>Privacy Policy</summary><p>Mindfinity processes and stores all puzzle saves, Mind DNA telemetry, reminders, and profile settings strictly on your device. No personal information is transmitted to servers.</p><p><a href="' + appConfig.privacyPolicyPath + '" target="_blank" rel="noopener">Open full standalone Privacy Policy</a></p></details>' +
-        '<details><summary>Children’s Privacy</summary><p>Designed safely for all ages including Under-13 / Kids mode: zero behavioral ads, zero third-party SDKs, zero analytics, and zero external links inside puzzle screens.</p></details>' +
-        '<details><summary>Terms of Use</summary><p>Provided offline for personal educational and recreational brain training. Clearing app storage erases progress saved on this device.</p></details>' +
-        '<details><summary>Learning Disclaimer</summary><p>Mind DNA scores, ranks, and skill trends measure in-game puzzle accuracy, hint usage, difficulty, and pacing only. Mindfinity is not a medical device, diagnostic assessment, or clinical IQ test.</p></details>' +
-        '<details><summary>Permissions Explained (Audited Manifest)</summary><ul class="cleanList">' + permRows + '</ul></details>' +
+      '<section class="settingsGroup"><h2>Privacy &amp; Terms</h2><div class="panel legalAcc">' +
+        '<details><summary>Privacy Policy</summary><p>All puzzle progress, stats, reminders, and profile settings stay on your device. Nothing is sent to a server.</p><p><a href="' + appConfig.privacyPolicyPath + '" target="_blank" rel="noopener">Open full Privacy Policy</a></p></details>' +
+        '<details><summary>Children’s Privacy</summary><p>Under-13 / Kids mode requires a parent check for purchases or external links, with no tracking or personalized ads.</p></details>' +
+        '<details><summary>Terms of Use</summary><p>Provided offline for personal use. Clearing app storage removes progress saved on this device.</p></details>' +
+        '<details><summary>Stats Disclaimer</summary><p>Skill scores and trends only reflect your puzzle accuracy, hints, and speed—they are not an IQ or clinical test.</p></details>' +
+        '<details><summary>App Permissions</summary><ul class="cleanList">' + permRows + '</ul></details>' +
         '<details><summary>Open Source Licences</summary><ul class="cleanList">' + licRows + '</ul></details>' +
       '</div></section>' +
       '<section class="settingsGroup"><h2>Settings defaults</h2><div class="panel">' +
@@ -262,11 +262,11 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
   if (sub === 'help') {
     const faqHtml = appConfig.faqs.map(([q, a]) => '<details><summary>' + esc(q) + '</summary><p>' + esc(a) + '</p></details>').join('');
     return '<div class="settings">' +
-      '<section class="settingsGroup"><h2>Getting Started &amp; Guides</h2><div class="panel actionStack">' +
+      '<section class="settingsGroup"><h2>Guides</h2><div class="panel actionStack">' +
         btn('replayTour', 'Replay quick app tour', 'stars', 'primary') +
-        btn('gameplayGuide', 'Gameplay controls & shortcuts', 'book') +
+        btn('gameplayGuide', 'Controls & shortcuts', 'book') +
       '</div></section>' +
-      '<section class="settingsGroup"><h2>Help Centre &amp; FAQ</h2><div class="panel legalAcc">' + faqHtml + '</div></section>' +
+      '<section class="settingsGroup"><h2>FAQ</h2><div class="panel legalAcc">' + faqHtml + '</div></section>' +
       '<section class="settingsGroup"><h2>Feedback and support</h2><div class="panel">' +
         '<p class="muted" style="margin:0;font-size:.86rem">Diagnostic details (app version, theme, viewport, and unlocked count — no personal name) are previewed and attached only if you explicitly approve them.</p>' +
         '<div class="actionList">' +

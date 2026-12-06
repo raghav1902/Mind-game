@@ -15,13 +15,12 @@ const source=fs.readFileSync(new URL('./dist/app.js',import.meta.url),'utf8').re
 const api=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {startGame,move,game,state,mode,action,begin,home,configure,setupScreen,setup,dailyPlan,persist,dialog,sampleSolution};').toString('base64'));
 api.state.settings.tutorial=false;
 assert.match(element('#main').innerHTML,/id="onboardWizard"/);
+assert.doesNotMatch(element('#main').innerHTML,/avatarRow/);
 // Empty name must block advancing from Step 1
 api.action('onbNext');assert.match(element('#main').innerHTML,/Step 1 of 4/);
 api.state.player.name='Raghav';
 api.action('onbNext');assert.match(element('#main').innerHTML,/Step 2 of 4/);
-// Empty profession must block advancing from Step 2
-api.action('onbNext');assert.match(element('#main').innerHTML,/Step 2 of 4/);
-api.state.player.profession='Student';
+// Profession is optional, so advancing with empty profession succeeds
 api.action('onbNext');assert.match(element('#main').innerHTML,/Step 3 of 4/);
 // Empty skill level must block advancing from Step 3
 api.action('onbNext');assert.match(element('#main').innerHTML,/Step 3 of 4/);
@@ -62,8 +61,16 @@ api.configure('endless',-1);assert.match(element('#main').innerHTML,/Relaxed/);a
 api.configure('daily');api.begin();const first=api.game.puzzle;await solve();const balance=api.state.coins;
 api.configure('daily');api.begin();assert.deepEqual(api.game.puzzle,first);await solve();assert.equal(api.state.coins,balance);assert.equal(Object.keys(api.state.days).length,1);
 const item=campaign.find(x=>x.puzzle.kind==='fill'&&x.puzzle.answer.length>1);
-api.startGame('adventure',item);await click('choice',item.puzzle.choices.indexOf(item.puzzle.answer[0]));api.action('pause');api.home();api.startGame('adventure',item,true);assert.equal(api.game.board.filled.length,1);api.action('undo');assert.equal(api.game.board.filled.length,0);
-console.log('Passed playable move sequences for all '+campaign.length+' campaign levels across '+visited.size+' mechanics, mode isolation, daily determinism and reward limits, campaign resume and undo.');
+api.startGame('adventure',item);await click('choice',item.puzzle.choices.indexOf(item.puzzle.answer[0]));assert.equal(api.game.board.filled.length,1);api.action('undo');assert.equal(api.game.board.filled.length,0);
+await click('choice',item.puzzle.choices.indexOf(item.puzzle.answer[0]));api.action('quitGame');api.startGame('adventure',item);assert.equal(api.game.board.filled.length,0);
+const fourChoice=campaign.find(x=>x.puzzle.kind==='fill'&&x.puzzle.choices.length>=4&&x.puzzle.answer.length===1);
+api.startGame('adventure',fourChoice);
+const wrongChoices=fourChoice.puzzle.choices.map((v,idx)=>v!==fourChoice.puzzle.answer[0]?idx:-1).filter(idx=>idx>=0);
+await click('choice',wrongChoices[0]);await click('choice',wrongChoices[1]);
+api.action('confirmRestart');assert.equal(api.game.errors,2,'Mid-puzzle restart must preserve mistake count');
+await click('choice',wrongChoices[2]);
+assert.equal(api.game.finished,true);assert.equal(api.game.errors,3);assert.match(api.dialog.innerHTML,/Out of tries/);
+console.log('Passed playable move sequences for all '+campaign.length+' campaign levels across '+visited.size+' mechanics, mode isolation, daily determinism and reward limits, no-resume quit, mistake limit and undo.');
 
 const memory=campaign.find(item=>item.puzzle.kind==='memory');
 api.setup.guided=false;
@@ -107,7 +114,10 @@ for (const {puzzle:p} of campaign.filter(({puzzle})=>puzzle.kind==='path')) {
   assert.equal(p.tiles[route.at(-1)],'G');
 }
 console.log('Every campaign maze walkthrough reached its goal using the displayed input squares.');
-const {expertCrossSums,countCrossSums}=await import('./dist/expert.js');
+const {expertCrossSums,countCrossSums,dailyPuzzle,workoutPuzzle,endlessSpecial}=await import('./dist/expert.js');
+for(let k=0;k<3;k++){const dp=dailyPuzzle(k,42+k);api.startGame('daily',{world:0,mechanic:'daily-'+k,difficulty:3,puzzle:dp,date:'2026-12-06'});await solve();}
+for(let s=0;s<3;s++){const wp=workoutPuzzle(s,77+s,2);api.startGame('practice',{world:0,mechanic:'workout-'+s,difficulty:2,puzzle:wp});await solve();}
+for(let r=1;r<=4;r++){const ep=endlessSpecial(r,99+r);api.startGame('endless',{world:0,mechanic:'endless-'+r,difficulty:2,puzzle:ep});await solve();}
 for(let seed=0;seed<100;seed++){
   const p=expertCrossSums(seed),grid=[],totals=[],filled=[];
   let hole=0;
@@ -287,5 +297,46 @@ const planSolved=buildNotificationPlan({
  todaySolved:true,streakCount:6,focusName:'Number logic',now:new Date('2026-12-05T10:00:00')
 });
 assert.equal(planSolved.notifications.some(n=>n.id===103),false);
+
+// Security & economy loophole regressions
+api.state.settings.tutorial=false;
+const coinsBeforeWorkout=api.state.coins;
+api.action('workout:0');await solve();
+const coinsAfterFirstWorkout=api.state.coins;
+assert(coinsAfterFirstWorkout>coinsBeforeWorkout);
+api.action('workout:0');await solve();
+assert.equal(api.state.coins,coinsAfterFirstWorkout,'Replaying completed workout step must not farm coins');
+
+delete api.state.unlockedThemes.midnight;
+delete api.state.unlockedThemes.neon;
+api.state.settings.appearance='light';
+api.action('appearance:dark');
+assert.equal(!!api.state.unlockedThemes.midnight,false,'Dark appearance must not unlock Midnight theme for free');
+assert.equal(api.state.settings.appearance,'light','Dark appearance must not stay selected when no dark theme is unlocked');
+
+api.configure('practice',0,0);api.setup.difficulty=3;api.setup.guided=false;api.begin();
+assert.equal(api.game.difficulty,3,'Practice must strictly respect explicit Advanced difficulty');
+api.configure('endless',-1);api.setup.difficulty=1;api.begin();
+assert.equal(api.game.difficulty,1,'Beginner Endless Round 1 must start at Beginner difficulty');
+api.configure('endless',-1);api.setup.difficulty=2;api.begin();assert.equal(api.game.puzzle.rule,'crossSums');await solve();
+api.action('another');assert.notEqual(api.game.mechanic,'expert','Endless mixed Round 2 must advance instead of locking into Expert Cross Sums');
+api.action('setSub:gameplay');assert.doesNotMatch(element('#main').innerHTML,/Auto-save &amp; resume/);
+
+api.state.coins=40;api.state.hintBalance=1;api.action('buyHintCoins');
+assert.equal(api.state.coins,20);assert.equal(api.state.hintBalance,3);
+
+const coinsBeforeStore=api.state.coins;
+api.action('buyPack:starter');
+assert.equal(api.state.coins,coinsBeforeStore,'Unconfigured Play Billing must not grant free store packs');
+
+const {showRewardedAd}=await import('./dist/ads.js');
+const adRes=await showRewardedAd({adUnitId:''});
+assert.equal(adRes.rewarded,false);
+assert.equal(adRes.unavailable,true);
+
+api.state.profile='kids';
+api.action('openStore');
+assert.match(api.dialog.innerHTML,/Ask a Parent or Guardian/);
+api.state.profile='learner';
 
 console.log('Settings subpages, legacy save migration, multi-profile isolation, quiet hours, DOB/lock rules, app tour & streak alerts passed.');

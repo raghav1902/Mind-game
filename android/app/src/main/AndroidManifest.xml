@@ -3,7 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:allowTaskReparenting="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"

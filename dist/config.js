@@ -21,19 +21,18 @@ export const appConfig = {
       version: '1.0.0 (Build 1)',
       date: '2026-12-05',
       notes: [
-        '1,200 validated offline puzzles across 12 worlds and 84 mechanics',
-        'Personalized 6-axis Mind DNA skill profile & Learn From Mistakes review queue',
-        'On-device progress, all-ages comfort modes & 5 custom board themes',
-        'Organized 8-section Android Settings hub, local reminders and accessibility options'
+        '1,200 offline puzzles across 12 worlds and 84 mechanics',
+        'Skill breakdown, mistake review, and daily streak tracking',
+        'Display presets, custom board themes, and local reminders'
       ]
     }
   ],
   faqs: [
-    ['How do stars, hints, and coins work?', 'Solving cleanly earns 3★ (+5 coins per new best star on campaign levels). The first 3 hints in a puzzle are free; additional hints cost 1 coin while coins are available, and remain accessible even at 0 coins.'],
-    ['What is Mind DNA?', 'Mind DNA visualizes your in-game performance across 6 puzzle categories using accuracy, hint independence, star quality, difficulty, and pacing. It is strictly a learning and fun reflection tool—never a medical assessment or IQ score.'],
-    ['Where is my progress saved?', 'Your profile, stars, coins and completed puzzles are saved on this device.'],
-    ['Does Mindfinity work completely offline?', 'Yes. All 1,200 campaign levels, procedural generators, solvers, audio tones, and saves work 100% offline with zero accounts or tracking.'],
-    ['How do local reminders and quiet hours work?', 'Reminders use native local device notifications (no external push server). If a reminder time falls inside your Quiet Hours window, it automatically shifts to the end of Quiet Hours.']
+    ['How do stars, hints, and coins work?', 'Clean solves earn up to 3★ (+5 coins per new best star in Campaign). You start with 3 free hints; earn more via rewarded ads or the Store.'],
+    ['What is the Skill Breakdown?', 'It tracks your puzzle accuracy, hint use, difficulty, and speed across 6 skill areas for personal reference.'],
+    ['Where is my progress saved?', 'Your profile, stars, coins, and completed levels are saved locally on this device.'],
+    ['Does Mindfinity work offline?', 'Yes. All 1,200 levels, generators, audio, and saves work offline without an account.'],
+    ['How do reminders and quiet hours work?', 'Reminders use local device notifications. If a reminder falls inside Quiet Hours, it waits until Quiet Hours end.']
   ],
   permissionsAudit: [
     { name: 'INTERNET', status: 'Declared by Capacitor WebView container', note: 'Required by Android WebView container metadata; Mindfinity makes zero analytics, ad, or remote API requests during use.' },

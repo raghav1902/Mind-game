@@ -1,8 +1,8 @@
-const CACHE = 'mindfinity-campaign-v1.0.47';
+const CACHE = 'mindfinity-campaign-v1.0.50';
 const assets = [
   './', './index.html', './privacy.html', './manifest.webmanifest', './app.js', './controller.js', './ui.js', './dna.js', './config.js', './ads.js', './profiles.js', './settings-ui.js', './notifications.js', './early.js', './late.js',
   './engine.js', './rules.js', './expert.js', './streak.js', './style.css', './fonts/outfit-latin.woff2', './fonts/plus-jakarta-sans-latin.woff2', './icon.svg', './icon-192.png', './icon-512.png', './campaign.json',
-  './art/hero.svg', './art/practice.svg', './art/daily.svg', './art/endless.svg'
+  './tide-pool.ogg', './art/hero.svg', './art/practice.svg', './art/daily.svg', './art/endless.svg', './art/workout.svg'
 ];
 
 self.addEventListener('install', event => {

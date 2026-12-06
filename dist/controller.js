@@ -20,7 +20,9 @@ export function computeElapsed(game,now=Date.now()){
  return game.elapsed+(game.paused||game.finished?0:now-game.start);
 }
 
-export function createGameSession(mode,entry,{setup,state,resume=false,now=Date.now()}){
+export const MAX_MISTAKES=3;
+export function createGameSession(mode,entry,{setup,state,now=Date.now()}){
+ if(state)state.session=null;
  const game={
   mode,
   ...entry,
@@ -41,20 +43,7 @@ export function createGameSession(mode,entry,{setup,state,resume=false,now=Date.
   finished:false,
   guided:mode==='practice'&&setup.guided
  };
- const shouldResume=resume&&!!state.settings.autoSave&&state.session?.id===entry.id;
- if(shouldResume){
-  const snap=state.session;
-  Object.assign(game,{
-   board:{notes:{},...snap.board},
-   history:snap.history||[],
-   hints:snap.hints,
-   hintStage:snap.hintStage||0,
-   errors:snap.errors,
-   elapsed:snap.elapsed
-  });
-  game.board.open=[];
- }
- return {game,resumed:shouldResume};
+ return {game,resumed:false};
 }
 
 export function buildSessionSnapshot(game,now=Date.now()){
@@ -246,8 +235,11 @@ export function completeGame(game,state,{today,defaultsStats,badges,unlockedFn,n
  if(game.mode==='workout'){
   state.workout??={};
   const cur=state.workout[today]||{done:0,bonus:false};
-  cur.done=Math.max(cur.done,game.workoutStep+1);
-  if(cur.done>=3&&!cur.bonus){cur.bonus=true;coins+=30}else coins+=5;
+  const nextDone=Math.max(cur.done,game.workoutStep+1);
+  if(nextDone>cur.done){
+   cur.done=nextDone;
+   if(cur.done>=3&&!cur.bonus){cur.bonus=true;coins+=30}else coins+=5;
+  }
   state.workout[today]=cur;
  }
  if(game.mode==='practice')state.practice++;
