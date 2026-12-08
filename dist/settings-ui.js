@@ -1,7 +1,7 @@
 /* Grouped Android-style Settings Hub & 8 Dedicated Subpages */
 import {icon} from './ui.js';
 import {appConfig} from './config.js';
-import {rankTitleFor, effectiveReminderTime} from './profiles.js';
+import {rankTitleFor, effectiveReminderTime, learningGoals} from './profiles.js';
 export {effectiveReminderTime};
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -25,12 +25,16 @@ function swRow(settings, k, n, desc = '') {
 
 export const professions = [
   'Student',
+  'Exam / Placement Prep',
   'Working Professional',
   'Self-Employed / Founder',
   'Educator / Researcher',
   'Homemaker',
   'Retired / Lifelong Learner'
 ];
+
+export const learningGoalOptions = current =>
+  learningGoals.map(g => '<option value="' + esc(g.id) + '" ' + ((current || 'balanced') === g.id ? 'selected' : '') + '>' + esc(g.label) + '</option>').join('');
 
 export const professionOptions = current =>
   '<option value="">Select profession (optional)</option>' +
@@ -55,7 +59,7 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
 
   if (!sub) {
     const appLabel = s.appearance === 'dark' ? 'Dark' : s.appearance === 'system' ? 'System' : 'Light';
-    const enabledNotifs = [s.notifDaily && 'Daily', s.notifWorkout && 'Workout', s.notifStreakSaver && 'Streak Guard'].filter(Boolean);
+    const enabledNotifs = [s.notifDaily && 'Daily', s.notifWorkout && 'Workout', s.notifStreakSaver && 'Streak reminder'].filter(Boolean);
     const notifState = enabledNotifs.length
       ? enabledNotifs.join(' + ') + ' · ' + effectiveReminderTime(s).time
       : 'Reminders off';
@@ -72,14 +76,14 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
     ];
 
     const groups = [
-      ['profile', 'users', '#7048da', 'Player Profile', (pl.name || 'Explorer') + (pl.profession ? ' · ' + pl.profession : '') + ' · ' + ageObj.short],
+      ['profile', 'users', '#244e3d', 'Player Profile', (pl.name || 'Explorer') + (pl.profession ? ' · ' + pl.profession : '') + ' · ' + ageObj.short],
       ['preferences', 'sliders', '#0d9488', 'Preferences', appLabel + ' · ' + activeTheme.name + ' · ' + (s.mute ? 'Muted' : 'Audio ' + s.effectsVolume + '%')],
       ['gameplay', 'game', '#2563eb', 'Gameplay', gpParts.join(' · ')],
       ['notifications', 'bell', '#d97706', 'Notifications', notifState],
-      ['accessibility', 'eye', '#db2777', 'Accessibility', accParts.length ? accParts.join(' · ') : 'Standard comfort & voice'],
+      ['accessibility', 'eye', '#b45309', 'Accessibility', accParts.length ? accParts.join(' · ') : 'Standard comfort & voice'],
       ['privacy', 'shield', '#16a34a', 'Privacy & Data', 'Saved progress and privacy policy'],
-      ['help', 'help', '#6366f1', 'Help & Support', 'Guides, questions and puzzle reports'],
-      ['about', 'info', '#64748b', 'About', appConfig.appName + ' v' + runtimeInfo.version + ' · ' + appConfig.developerName]
+      ['help', 'help', '#244e3d', 'Help & Support', 'Guides, questions and puzzle reports'],
+      ['about', 'info', '#525e55', 'About', appConfig.appName + ' v' + runtimeInfo.version + ' · ' + appConfig.developerName]
     ];
 
     const initial = esc((pl.name || 'P').trim().charAt(0).toUpperCase());
@@ -107,14 +111,13 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
   if (sub === 'profile') {
     const focusOptions = categories.map((c, i) => '<option value="' + i + '" ' + ((pl.focusWorld ?? 0) === i ? 'selected' : '') + '>' + esc(c) + '</option>').join('');
     const ageButtons = ageGroups.map(ag =>
-      '<button class="segBtn ' + (pl.ageGroup === ag.id ? 'on' : '') + '" data-act="age:' + ag.id + '" ' + (pl.ageGroupChanged ? 'disabled' : '') + '>' + esc(ag.label) + '</button>'
+      '<button class="segBtn ' + (pl.ageGroup === ag.id ? 'on' : '') + '" data-act="age:' + ag.id + '">' + esc(ag.label) + '</button>'
     ).join('');
-    const nameBlock = (pl.nameLocked && pl.name)
-      ? '<label class="field"><span class="spread"><span>Display name</span><em class="lockPill">' + icon('lock') + ' Locked</em></span><input id="playerName" class="appInput lockedInput" type="text" value="' + esc(pl.name) + '" readonly aria-readonly="true"><small class="muted">Name is permanently set after onboarding.</small></label>'
-      : '<label class="field">Display name<input id="playerName" class="appInput" type="text" maxlength="24" placeholder="Explorer" value="' + esc(pl.name) + '"><small class="muted">Locked once onboarding or profile naming is confirmed.</small></label>';
+    const nameBlock = '<label class="field">Display name<input id="playerName" class="appInput" type="text" maxlength="24" placeholder="Explorer" value="' + esc(pl.name) + '"></label>';
 
     const initial = esc((pl.name || 'P').trim().charAt(0).toUpperCase());
-    return '<div class="settings">' +
+    return '<div class="settings settingsPage">' +
+      '<h1 class="pageTitle">Player Profile</h1>' +
       '<div class="setBannerCard">' +
         '<div class="avatarBadge big initialBadge">' + initial + '</div>' +
         '<div class="grow"><h2>' + esc(pl.name || 'Explorer') + '</h2>' +
@@ -122,12 +125,11 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
       '</div>' +
       '<section class="settingsGroup"><h2>Edit Current Profile</h2><div class="panel">' +
         nameBlock +
-        (pl.dob
-          ? '<div class="kvRow"><span>Date of birth</span><strong>' + esc(pl.dob) + (derivedAge != null ? ' (' + derivedAge + ' yrs)' : '') + '</strong></div>'
-          : '<label class="field">Date of birth<input id="changeDob" class="appInput" type="date" max="' + esc(new Date().toISOString().slice(0, 10)) + '" value=""></label>') +
+        '<label class="field">Date of birth<input id="changeDob" class="appInput" type="date" max="' + esc(new Date().toISOString().slice(0, 10)) + '" value="' + esc(pl.dob || '') + '">' + (derivedAge != null ? '<small class="muted">Age ' + derivedAge + ' yrs</small>' : '') + '</label>' +
         '<label class="field">Profession<select id="changeProfession" class="appSelect">' + professionOptions(pl.profession || '') + '</select></label>' +
+        '<label class="field">Learning focus<select id="changeLearningGoal" class="appSelect">' + learningGoalOptions(pl.learningGoal || 'balanced') + '</select><small class="muted">Saved with this player profile.</small></label>' +
         (categories.length ? '<label class="field">Favorite category<select id="changeFocusWorld" class="appSelect">' + focusOptions + '</select></label>' : '') +
-        '<div class="field"><span class="spread"><span>Age group</span>' + (pl.ageGroupChanged ? '<em class="lockPill">' + icon('lock') + ' Used 1/1</em>' : '<small class="meta">1 update allowed</small>') + '</span><div class="ageGrid">' + ageButtons + '</div><small class="muted">' + (pl.ageGroupChanged ? 'Age group has already been updated once in Settings and is now locked.' : 'You can update your age group once in Settings for this profile.') + '</small></div>' +
+        '<div class="field">Age group<div class="ageGrid">' + ageButtons + '</div></div>' +
         '<label class="field">Skill level<select id="changeExperience" class="appSelect">' + experienceOptions(state.experience || 'Beginner') + '</select></label>' +
         '<div class="field">Daily goal<div class="seg threeCol">' + [1, 3, 5].map(g => btn('goal:' + g, g + ' / day', '', pl.dailyGoal === g ? 'on' : '')).join('') + '</div></div>' +
       '</div></section>' +
@@ -138,13 +140,15 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
     const themeShop = '<div class="themeShop">' + themes.map(t => {
       const owned = !!state.unlockedThemes[t.id], equipped = state.theme === t.id;
       const label = equipped ? 'Equipped' : owned ? 'Equip' : t.cost + ' coins';
-      return '<article class="themeCard ' + (equipped ? 'on' : '') + '"><div class="themeSwatches">' + t.preview.map(c => '<i style="background:' + c + '"></i>').join('') + '</div><h3>' + t.name + '</h3><p>' + t.desc + '</p>' + btn('theme:' + t.id, label, equipped ? 'check' : owned ? '' : 'coin', equipped ? 'primary' : 'secondary') + '</article>';
+      const aria = equipped ? t.name + ' equipped' : owned ? 'Equip ' + t.name : 'Unlock ' + t.name + ' for ' + t.cost + ' coins';
+      return '<article class="themeCard ' + (equipped ? 'on' : '') + '"><div class="themeCardTop"><h3>' + t.name + '</h3><div class="themeSwatches">' + t.preview.map(c => '<i style="background:' + c + '"></i>').join('') + '</div></div><p>' + t.desc + '</p><button class="' + (equipped ? 'primary' : 'secondary') + '" data-act="theme:' + t.id + '" aria-label="' + esc(aria) + '">' + (equipped ? icon('check') : owned ? '' : icon('coin')) + esc(label) + '</button></article>';
     }).join('') + '</div>';
 
-    return '<div class="settings">' +
+    return '<div class="settings settingsPage">' +
+      '<h1 class="pageTitle">Preferences</h1>' +
       '<section class="settingsGroup"><h2>Appearance</h2><div class="panel">' +
         '<div class="field">Theme mode<div class="seg threeCol">' +
-          btn('appearance:light', 'Light', 'stars', (s.appearance || 'light') === 'light' ? 'on' : '') +
+          btn('appearance:light', 'Light', 'sun', (s.appearance || 'light') === 'light' ? 'on' : '') +
           btn('appearance:dark', 'Dark', 'moon', s.appearance === 'dark' ? 'on' : '') +
           btn('appearance:system', 'System', 'sliders', s.appearance === 'system' ? 'on' : '') +
         '</div><small class="muted">System mode follows your device light or dark theme automatically.</small></div>' +
@@ -162,7 +166,8 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
 
   if (sub === 'gameplay') {
     const wakeSupport = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
-    return '<div class="settings">' +
+    return '<div class="settings settingsPage">' +
+      '<h1 class="pageTitle">Gameplay</h1>' +
       '<section class="settingsGroup"><h2>Difficulty &amp; Pacing</h2><div class="panel">' +
         swRow(s, 'adaptiveDifficulty', 'Adaptive difficulty', 'Adjusts puzzle difficulty using your recent accuracy and mistakes') +
         swRow(s, 'relaxedMode', 'Relaxed gameplay', 'Turn off countdown timers in Endless mode') +
@@ -188,7 +193,8 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
     const previews = (notifPlan?.previews || []).map(p =>
       '<div class="notifPreviewItem"><small class="notifTag">' + esc(p.tag) + '</small><strong>' + esc(p.title) + '</strong><span>' + esc(p.body) + '</span></div>'
     ).join('');
-    return '<div class="settings">' +
+    return '<div class="settings settingsPage">' +
+      '<h1 class="pageTitle">Notifications</h1>' +
       '<section class="settingsGroup"><h2>Status</h2><div class="panel">' +
         '<div class="spread"><strong>Local Notifications</strong><small class="meta">' + (hasPlugin ? 'Device ready' : 'Web preview') + '</small></div>' +
         '<small class="muted">' +
@@ -215,7 +221,8 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
   if (sub === 'accessibility') {
     const scaleOpts = [[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'XL']];
     const cvOpts = [['none', 'Standard'], ['deut', 'Red-Green Aid'], ['trit', 'Blue-Yellow Aid']];
-    return '<div class="settings">' +
+    return '<div class="settings settingsPage">' +
+      '<h1 class="pageTitle">Accessibility</h1>' +
       '<section class="settingsGroup"><h2>Display Presets</h2><div class="panel">' +
         '<div class="seg threeCol">' +
           btn('profile:kids', 'Kids Mode', '', state.profile === 'kids' ? 'on' : '') +
@@ -243,7 +250,8 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
     const permRows = appConfig.permissionsAudit.map(p => '<li><strong>' + esc(p.name) + '</strong> (' + esc(p.status) + '): ' + esc(p.note) + '</li>').join('');
     const licRows = appConfig.openSourceLicenses.map(l => '<li><strong>' + esc(l.name) + '</strong> (' + esc(l.license) + ') · ' + esc(l.author) + '</li>').join('');
 
-    return '<div class="settings">' +
+    return '<div class="settings settingsPage">' +
+      '<h1 class="pageTitle">Privacy &amp; Data</h1>' +
       '<section class="settingsGroup"><h2>Privacy &amp; Terms</h2><div class="panel legalAcc">' +
         '<details><summary>Privacy Policy</summary><p>All puzzle progress, stats, reminders, and profile settings stay on your device. Nothing is sent to a server.</p><p><a href="' + appConfig.privacyPolicyPath + '" target="_blank" rel="noopener">Open full Privacy Policy</a></p></details>' +
         '<details><summary>Children’s Privacy</summary><p>Under-13 / Kids mode requires a parent check for purchases or external links, with no tracking or personalized ads.</p></details>' +
@@ -261,7 +269,8 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
 
   if (sub === 'help') {
     const faqHtml = appConfig.faqs.map(([q, a]) => '<details><summary>' + esc(q) + '</summary><p>' + esc(a) + '</p></details>').join('');
-    return '<div class="settings">' +
+    return '<div class="settings settingsPage">' +
+      '<h1 class="pageTitle">Help &amp; Support</h1>' +
       '<section class="settingsGroup"><h2>Guides</h2><div class="panel actionStack">' +
         btn('replayTour', 'Replay quick app tour', 'stars', 'primary') +
         btn('gameplayGuide', 'Controls & shortcuts', 'book') +
@@ -284,7 +293,8 @@ export function renderSettingsView({ state, sub, profiles, ageGroups, avatars, e
       c.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div>'
     ).join('');
 
-    return '<div class="settings">' +
+    return '<div class="settings settingsPage">' +
+      '<h1 class="pageTitle">About</h1>' +
       '<section class="aboutHero">' +
         '<img src="./icon.svg" alt="Mindfinity logo">' +
         '<h2>' + esc(runtimeInfo.name) + '</h2>' +

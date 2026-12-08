@@ -1,7 +1,7 @@
 /* Mind DNA: six-dimensional gameplay skill profile (non-clinical learning mirror). */
 
 export const dnaSkills = [
-  { id: 'math',   name: 'Math & Numbers',      short: 'Math',   worlds: [0, 2],          icon: 'cube',   color: '#7048da' },
+  { id: 'math',   name: 'Math & Numbers',      short: 'Math',   worlds: [0, 2],          icon: 'cube',   color: '#394958' },
   { id: 'words',  name: 'Words & Language',    short: 'Words',  worlds: [10],            icon: 'book',   color: '#0d9488' },
   { id: 'focus',  name: 'Focus & Speed',       short: 'Focus',  worlds: [11],            icon: 'clock',  color: '#d97706' },
   { id: 'visual', name: 'Visual & Patterns',   short: 'Visual', worlds: [1, 5],          icon: 'shapes', color: '#db2777' },
@@ -48,8 +48,8 @@ export function computeSkillScore(stat) {
   const challenge = Math.min(1, stat.diffSum / (n * 2.5));
   const volume = Math.min(1, n / 8);
   const paceBonus = (stat.fast / n) * 4;
-  const raw = 20 + accuracy * 24 + independence * 22 + starQ * 18 + challenge * 8 + volume * 8 + paceBonus;
-  return Math.max(18, Math.min(100, Math.round(raw)));
+  const raw = accuracy * 30 + independence * 26 + starQ * 20 + challenge * 10 + volume * 10 + paceBonus;
+  return Math.max(0, Math.min(100, Math.round(raw)));
 }
 
 export function recordDnaSolve(state, { world, difficulty = 1, mode = 'adventure', stars = 3, hints = 0, errors = 0, sec = 30, profile = 'learner', date = '' }) {
@@ -76,13 +76,41 @@ export function recordDnaSolve(state, { world, difficulty = 1, mode = 'adventure
 
   const scores = snapshotScores(state);
   const totalTracked = dnaSkills.reduce((sum, s) => sum + (dna.skills[s.id]?.solved || 0), 0);
-  if (totalTracked >= 6 && !dna.baseline) {
-    dna.baseline = { date: date || '', scores };
+  if (totalTracked >= 6 && dna.baseline?.scoreVersion !== 2) {
+    dna.baseline = { scoreVersion: 2, date: date || '', scores };
   }
   const lastSnap = dna.history.at(-1);
   if (totalTracked >= 3 && (!lastSnap || (date && lastSnap.date !== date && daysBetween(lastSnap.date, date) >= 5))) {
     dna.history.push({ date: date || '', scores });
     if (dna.history.length > 8) dna.history.shift();
+  }
+  return dna;
+}
+
+export function recordAptitudeDrill(state, { skillId = 'math', score = 0, total = 5, date = '' }) {
+  const dna = ensureDna(state);
+  const skill = dnaSkills.find(s => s.id === skillId) || dnaSkills[0];
+  let bucket = dna.skills[skill.id];
+  if (bucket.solved === 0 && Object.keys(state.stars || {}).length > 0) {
+    const seeded = seedFromCampaign(state, skill);
+    if (seeded.solved > 0) bucket = seeded;
+  }
+  const ratio = Math.max(0, Math.min(1, total > 0 ? score / total : 0));
+  bucket.solved += 1;
+  if (ratio >= 0.8) bucket.clean += 1;
+  if (ratio >= 0.8) bucket.zeroErr += 1;
+  bucket.stars += ratio >= 0.8 ? 3 : ratio >= 0.6 ? 2 : 1;
+  bucket.starN += 1;
+  bucket.diffSum += 2;
+  if (ratio >= 0.6) bucket.fast += 1;
+  bucket.lastDay = date || bucket.lastDay;
+  bucket.score = computeSkillScore(bucket);
+  dna.skills[skill.id] = bucket;
+
+  const scores = snapshotScores(state);
+  const totalTracked = dnaSkills.reduce((sum, s) => sum + (dna.skills[s.id]?.solved || 0), 0);
+  if (totalTracked >= 6 && dna.baseline?.scoreVersion !== 2) {
+    dna.baseline = { scoreVersion: 2, date: date || '', scores };
   }
   return dna;
 }
@@ -120,7 +148,7 @@ export function analyzeDna(state) {
   const focusArea = active.length < 3 && unexplored ? unexplored : (lowestActive || items[0]);
   const avg = active.length ? Math.round(active.reduce((s, x) => s + x.score, 0) / active.length) : 0;
 
-  const baseScores = state.dna?.baseline?.scores || null;
+  const baseScores = state.dna?.baseline?.scoreVersion === 2 ? state.dna.baseline.scores : null;
   const deltas = baseScores
     ? items.map(x => ({ ...x, delta: x.score - (baseScores[x.id] || 0) })).filter(x => x.stat.solved > 0 && x.delta !== 0)
     : [];
@@ -148,7 +176,7 @@ function hexPoint(cx, cy, r, idx) {
 
 function polygonPoints(values, cx, cy, r) {
   return values.map((v, i) => {
-    const ratio = v > 0 ? Math.max(0.16, Math.min(1, v / 100)) : 0.08;
+    const ratio = Math.max(0, Math.min(1, v / 100));
     const [x, y] = hexPoint(cx, cy, r * ratio, i);
     return x.toFixed(1) + ',' + y.toFixed(1);
   }).join(' ');
@@ -171,7 +199,7 @@ export function renderDnaRadar(analysis, showBaseline = false) {
   const curPoly = '<polygon class="dnaPoly" points="' + polygonPoints(curVals, cx, cy, R) + '"/>';
 
   const dots = analysis.items.map((x, i) => {
-    const ratio = x.score > 0 ? Math.max(0.16, Math.min(1, x.score / 100)) : 0.08;
+    const ratio = x.score > 0 ? Math.min(1, x.score / 100) : 0;
     const [px, py] = hexPoint(cx, cy, R * ratio, i);
     return '<circle class="dnaDot' + (x.score ? '' : ' dim') + '" cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="' + (x.score ? 4.2 : 2.6) + '"/>';
   }).join('');

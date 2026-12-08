@@ -29,6 +29,7 @@ export const appConfig = {
   ],
   faqs: [
     ['How do stars, hints, and coins work?', 'Clean solves earn up to 3★ (+5 coins per new best star in Campaign). You start with 3 free hints; earn more via rewarded ads or the Store.'],
+    ['How do Aptitude Chapters and Drills work?', 'Open the Learn tab to read short concept guides, save key formulas, study solved examples, and take 5-question practice drills offline.'],
     ['What is the Skill Breakdown?', 'It tracks your puzzle accuracy, hint use, difficulty, and speed across 6 skill areas for personal reference.'],
     ['Where is my progress saved?', 'Your profile, stars, coins, and completed levels are saved locally on this device.'],
     ['Does Mindfinity work offline?', 'Yes. All 1,200 levels, generators, audio, and saves work offline without an account.'],

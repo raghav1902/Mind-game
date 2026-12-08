@@ -1,12 +1,12 @@
 {
-  "name": "Mindfinity · Puzzle Arcade",
+  "name": "Mindfinity · Aptitude & Brain Training",
   "short_name": "Mindfinity",
-  "description": "1,200-level offline-ready brain puzzle & learning app for all ages.",
+  "description": "Offline aptitude chapters, formulas, quick drills & 1,200 brain puzzles.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f2f4f7",
-  "theme_color": "#2648c7",
+  "theme_color": "#244e3d",
   "icons": [
     {
       "src": "./icon-192.png",

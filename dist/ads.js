@@ -1,6 +1,6 @@
 /* AdMob + In-App Purchase bridge:
  * Uses @capacitor-community/admob on Android when configured in config.js,
- * and falls back to clean 3-second simulated ad previews on web/local builds. */
+ * and reports unavailability when the native bridge is absent. */
 
 export const HINT_AD_REWARD = 2;
 export const INTERSTITIAL_LEVEL_MIN = 5;
@@ -76,7 +76,7 @@ async function configureAdMobPrivacy(AdMob, childDirected) {
   } catch {}
 }
 
-export async function showRewardedAd({ adUnitId = '', childDirected = false, onTick } = {}) {
+export async function showRewardedAd({ adUnitId = '', childDirected = false } = {}) {
   const cap = typeof window !== 'undefined' ? window.Capacitor : null;
   const AdMob = cap?.Plugins?.AdMob;
 
@@ -101,15 +101,7 @@ export async function showRewardedAd({ adUnitId = '', childDirected = false, onT
     }
   }
 
-  if (!isLocalPreview()) {
-    return { rewarded: false, simulated: false, unavailable: true };
-  }
-
-  for (let sec = 3; sec > 0; sec--) {
-    if (onTick) onTick(sec);
-    await new Promise(resolve => setTimeout(resolve, 1000));
-  }
-  return { rewarded: true, simulated: true };
+  return { rewarded: false, simulated: false, unavailable: true };
 }
 
 export const showRewardedHintAd = showRewardedAd;
@@ -131,7 +123,7 @@ export function shouldTriggerInterstitial(game, state) {
   return false;
 }
 
-export async function showInterstitialAd({ adUnitId = '', childDirected = false, onTick, signal } = {}) {
+export async function showInterstitialAd({ adUnitId = '', childDirected = false } = {}) {
   const cap = typeof window !== 'undefined' ? window.Capacitor : null;
   const AdMob = cap?.Plugins?.AdMob;
 
@@ -146,16 +138,7 @@ export async function showInterstitialAd({ adUnitId = '', childDirected = false,
     }
   }
 
-  if (!isLocalPreview()) {
-    return { shown: false, simulated: false };
-  }
-
-  for (let sec = 3; sec > 0; sec--) {
-    if (signal?.aborted) return { shown: true, skipped: true, simulated: true };
-    if (onTick) onTick(sec);
-    await new Promise(resolve => setTimeout(resolve, 1000));
-  }
-  return { shown: true, simulated: true };
+  return { shown: false, simulated: false };
 }
 
 export function applyStorePack(packId, state) {

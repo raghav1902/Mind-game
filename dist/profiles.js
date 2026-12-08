@@ -2,9 +2,24 @@
 
 export const PROFILE_KEYS = [
   'experience', 'profile', 'player', 'dailySolved', 'stars', 'clean', 'coins', 'hintBalance', 'adsRemoved', 'adCounter',
-  'practice', 'days', 'playedDays', 'streakShields', 'shieldedDays', 'workout', 'dna', 'mistakes', 'badges',
+  'practice', 'days', 'playedDays', 'streakShields', 'shieldedDays', 'workout', 'dna', 'mistakes', 'badges', 'aptitude',
   'last', 'theme', 'unlockedThemes', 'stats', 'settings', 'seen', 'session'
 ];
+
+export const learningGoals = [
+  { id: 'aptitude', label: 'Aptitude & Exam Prep', desc: 'Study chapters, formulas and timed drills.' },
+  { id: 'balanced', label: 'Learn + Play (Balanced)', desc: 'Aptitude chapters paired with brain puzzles.' },
+  { id: 'brain', label: 'Brain Puzzles Only', desc: 'Focus on levels, daily streaks, and Mind DNA.' }
+];
+
+export function validatePlayerName(raw) {
+  const clean = String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+  if (clean.length < 2) return { ok: false, clean, error: 'Enter at least 2 characters for your name.' };
+  if (!/[\p{L}\p{N}]/u.test(clean) || (clean.match(/[\p{L}\p{N}]/gu) || []).length < 2) {
+    return { ok: false, clean, error: 'Use at least 2 letters or numbers in your name.' };
+  }
+  return { ok: true, clean, error: '' };
+}
 
 export const rankTitleFor = done =>
   done >= 900 ? 'Master'
@@ -77,13 +92,12 @@ export function buildDefaultState(dateStr, defaultReduced = false) {
       name: '',
       dob: '',
       profession: '',
+      learningGoal: 'balanced',
       focusWorld: 0,
       startAt: 'campaign',
       ageGroup: 'adult',
       avatar: 'stars',
       dailyGoal: 3,
-      nameLocked: false,
-      ageGroupChanged: false,
       onboardingDone: false,
       tourDone: false,
       joinedAt: dateStr
@@ -104,11 +118,12 @@ export function buildDefaultState(dateStr, defaultReduced = false) {
     dna: { skills: {}, baseline: null, history: [] },
     mistakes: {},
     badges: {},
+    aptitude: { read: {}, bookmarks: {}, drills: {}, levels: {} },
     last: 1,
     theme: 'classic',
     lastLightTheme: 'classic',
     lastDarkTheme: 'midnight',
-    unlockedThemes: { classic: true },
+    unlockedThemes: { classic: true, midnight: true },
     stats: { solved: 0, totalTime: 0, bestTime: null, endless: 0, daily: 0 },
     settings: {
       appearance: 'light',
@@ -193,6 +208,49 @@ export function sanitizeBackupPayload(raw) {
     if (clean.settings.musicVolume != null) clean.settings.musicVolume = numClamp(clean.settings.musicVolume, 0, 100, 20);
     if (clean.settings.ttsRate != null) clean.settings.ttsRate = numClamp(clean.settings.ttsRate, 0.6, 1.6, 1);
   }
+  if (clean.player && typeof clean.player === 'object') {
+    const validGoals = new Set(['aptitude', 'balanced', 'brain']);
+    if (!validGoals.has(clean.player.learningGoal)) clean.player.learningGoal = 'balanced';
+  }
+  if (clean.aptitude && typeof clean.aptitude === 'object') {
+    const normFlags = obj => (obj && typeof obj === 'object' && !Array.isArray(obj))
+      ? Object.fromEntries(Object.entries(obj).filter(([, v]) => Boolean(v)).map(([k]) => [k, true]))
+      : {};
+    const normDrills = obj => {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+      const out = {};
+      for (const [k, v] of Object.entries(obj)) {
+        if (!v || typeof v !== 'object') continue;
+        out[k] = {
+          best: Math.max(0, Math.min(5, Math.floor(Number(v.best) || 0))),
+          attempts: Math.max(0, Math.min(9999, Math.floor(Number(v.attempts) || 0))),
+          lastDay: typeof v.lastDay === 'string' ? v.lastDay.slice(0, 10) : ''
+        };
+      }
+      return out;
+    };
+    const normLevels = obj => {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+      const out = {};
+      for (const [k, v] of Object.entries(obj)) {
+        if (!v || typeof v !== 'object') continue;
+        out[k] = {
+          stars: Math.max(0, Math.min(3, Math.floor(Number(v.stars) || 0))),
+          best: Math.max(0, Math.min(5, Math.floor(Number(v.best) || 0))),
+          attempts: Math.max(0, Math.min(9999, Math.floor(Number(v.attempts) || 0))),
+          bestTime: v.bestTime == null ? null : Math.max(0, Math.min(3600, Math.floor(Number(v.bestTime) || 0))),
+          lastDay: typeof v.lastDay === 'string' ? v.lastDay.slice(0, 10) : ''
+        };
+      }
+      return out;
+    };
+    clean.aptitude = {
+      read: normFlags(clean.aptitude.read),
+      bookmarks: normFlags(clean.aptitude.bookmarks),
+      drills: normDrills(clean.aptitude.drills),
+      levels: normLevels(clean.aptitude.levels)
+    };
+  }
   return clean;
 }
 
@@ -209,8 +267,7 @@ export function migrateState(raw, dateStr, defaultReduced = false) {
     player: {
       ...base.player,
       ...raw.player,
-      nameLocked: Boolean(raw.player?.nameLocked ?? (raw.experience && (raw.player?.name || '').trim())),
-      ageGroupChanged: Boolean(raw.player?.ageGroupChanged),
+      learningGoal: ['aptitude', 'balanced', 'brain'].includes(raw.player?.learningGoal) ? raw.player.learningGoal : base.player.learningGoal,
       onboardingDone: Boolean(raw.player?.onboardingDone ?? (raw.experience && ((raw.player?.name || '').trim() || raw.player?.dob || Object.keys(raw.stars || {}).length > 0))),
       tourDone: Boolean(raw.player?.tourDone),
       joinedAt: raw.player?.joinedAt || dateStr
@@ -232,7 +289,13 @@ export function migrateState(raw, dateStr, defaultReduced = false) {
     },
     mistakes: { ...raw.mistakes },
     badges: { ...raw.badges },
-    unlockedThemes: { ...base.unlockedThemes, ...raw.unlockedThemes },
+    aptitude: {
+      read: { ...raw.aptitude?.read },
+      bookmarks: { ...raw.aptitude?.bookmarks },
+      drills: raw.aptitude?.drills && typeof raw.aptitude.drills === 'object' ? structuredClone(raw.aptitude.drills) : {},
+      levels: raw.aptitude?.levels && typeof raw.aptitude.levels === 'object' ? structuredClone(raw.aptitude.levels) : {}
+    },
+    unlockedThemes: { ...base.unlockedThemes, ...raw.unlockedThemes, midnight: true },
     stats: { ...base.stats, ...raw.stats },
     settings: { ...base.settings, ...raw.settings }
   };
@@ -275,19 +338,24 @@ export function applySnapshot(state, snap, dateStr, defaultReduced = false) {
   state.player = {
     ...base.player,
     ...state.player,
-    nameLocked: Boolean(state.player?.nameLocked),
-    ageGroupChanged: Boolean(state.player?.ageGroupChanged),
+    learningGoal: ['aptitude', 'balanced', 'brain'].includes(state.player?.learningGoal) ? state.player.learningGoal : base.player.learningGoal,
     onboardingDone: Boolean(state.player?.onboardingDone),
     tourDone: Boolean(state.player?.tourDone),
     joinedAt: state.player?.joinedAt || dateStr
   };
   state.settings = { ...base.settings, ...state.settings };
+  state.aptitude = {
+    read: { ...state.aptitude?.read },
+    bookmarks: { ...state.aptitude?.bookmarks },
+    drills: state.aptitude?.drills && typeof state.aptitude.drills === 'object' ? structuredClone(state.aptitude.drills) : {},
+    levels: state.aptitude?.levels && typeof state.aptitude.levels === 'object' ? structuredClone(state.aptitude.levels) : {}
+  };
   state.dna = {
     skills: { ...state.dna?.skills },
     baseline: state.dna?.baseline || null,
     history: Array.isArray(state.dna?.history) ? state.dna.history : []
   };
-  state.unlockedThemes = { ...base.unlockedThemes, ...state.unlockedThemes };
+  state.unlockedThemes = { ...base.unlockedThemes, ...state.unlockedThemes, midnight: true };
   state.stats = { ...base.stats, ...state.stats };
 }
 
@@ -300,7 +368,7 @@ export function switchLocalProfile(state, targetId, dateStr, defaultReduced = fa
   return true;
 }
 
-export function createLocalProfile(state, { name = '', dob = '', profession = '', focusWorld = 0, ageGroup = 'adult', avatar = 'stars', experience = 'Beginner', profilePreset = null }, dateStr, defaultReduced = false) {
+export function createLocalProfile(state, { name = '', dob = '', profession = '', learningGoal = 'balanced', focusWorld = 0, ageGroup = 'adult', avatar = 'stars', experience = 'Beginner', profilePreset = null }, dateStr, defaultReduced = false) {
   syncActiveIntoRegistry(state, dateStr, defaultReduced);
   const id = 'p' + (Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
   const fresh = buildDefaultState(dateStr, defaultReduced);
@@ -310,12 +378,11 @@ export function createLocalProfile(state, { name = '', dob = '', profession = ''
     name: cleanName,
     dob: String(dob || ''),
     profession: String(profession || ''),
+    learningGoal: ['aptitude', 'balanced', 'brain'].includes(learningGoal) ? learningGoal : 'balanced',
     focusWorld: Number.isFinite(Number(focusWorld)) ? Number(focusWorld) : 0,
     ageGroup,
     avatar,
     dailyGoal: 3,
-    nameLocked: !!cleanName,
-    ageGroupChanged: false,
     onboardingDone: true,
     tourDone: false,
     joinedAt: dateStr

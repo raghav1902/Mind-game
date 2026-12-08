@@ -13,13 +13,11 @@ Visits: on
 Puzzle arcade players on Android phones/tablets and web browsers, playing one-handed or desktop sessions offline or online.
 
 ## Brand
-- Color: `#7048da` (Mindfinity purple accent)
-- Type: System UI sans-serif (`system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif`)
-- Keep: The `#8b66f9` -> `#5a32c8` gradient in `icon.svg` and `#appSplash` badge comes from the Mindfinity brand icon.
-- Style: none
+- Color: forest ink (#244e3d), cream paper and terracotta puzzle accents.
+- Type: serif puzzle and chapter headings with sans-serif controls.
+- Art: numbered tiles on squared paper.
 
 ## Accepted
-- `slop-gradient` (`index.html:1`, `#spBg`): Comes from the Mindfinity brand icon (`icon.svg`), 2026-12-05.
 - `status-dot` (`style.css`, `.tourDots i`): Multi-step tour pagination dots paired with text step counter in `.tourCoach small`, 2026-12-05.
 - `buzzword-copy` (`app.js:664`): Game completion feedback (`Achievement unlocked`, `Tricky puzzle type mastered!`), not marketing filler, 2026-12-05.
 

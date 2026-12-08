@@ -12,7 +12,7 @@ globalThis.setInterval=()=>0;globalThis.setTimeout=fn=>{queueMicrotask(fn);retur
 const campaign=JSON.parse(fs.readFileSync(new URL('./dist/campaign.json',import.meta.url)));
 globalThis.fetch=async()=>({ok:true,json:async()=>campaign});
 const source=fs.readFileSync(new URL('./dist/app.js',import.meta.url),'utf8').replace(/from '(.\/[^']+)'/g,(_,path)=>"from '"+new URL('./dist/'+path,import.meta.url).href+"'");
-const api=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {startGame,move,game,state,mode,action,begin,home,configure,setupScreen,setup,dailyPlan,persist,dialog,sampleSolution};').toString('base64'));
+const api=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {startGame,move,game,state,mode,action,begin,home,configure,setupScreen,setup,dailyPlan,persist,dialog,sampleSolution,drillSession};').toString('base64'));
 api.state.settings.tutorial=false;
 assert.match(element('#main').innerHTML,/id="onboardWizard"/);
 assert.doesNotMatch(element('#main').innerHTML,/avatarRow/);
@@ -250,7 +250,7 @@ assert.doesNotMatch(element('#main').innerHTML,/resetConfirm|deleteAllConfirm|cl
 api.action('resetProgress');
 assert.equal(api.state.stars[50],keepStar);
 
-// Verify DOB age derivation, 1-time age lock in Settings, locked name, interactive tour & smart streak notifications
+// Verify DOB age derivation, editable age and name, interactive tour & smart streak notifications
 const {sanitizeBackupPayload}=await import('./dist/profiles.js');
 const poisoned=JSON.parse('{"stars":{"1":3},"coins":-50,"__proto__":{"polluted":true},"settings":{"fontScale":99,"effectsVolume":-10}}');
 const cleaned=sanitizeBackupPayload(poisoned);
@@ -276,14 +276,13 @@ api.action('tourNext');assert.match(element('#main').innerHTML,/2\/4/);
 api.action('tourFinish');assert.equal(api.state.player.tourDone,true);
 api.action('replayTour');assert.equal(api.state.player.tourDone,false);
 api.action('setSub:profile');
-assert.match(element('#main').innerHTML,/readonly/);
+assert.doesNotMatch(element('#main').innerHTML,/id="playerName"[^>]*readonly/);
 api.action('age:senior');
-assert.equal(api.dialog.open,true);
-api.action('ageLockConfirm:senior');
+
 assert.equal(api.state.player.ageGroup,'senior');
-assert.equal(api.state.player.ageGroupChanged,true);
+
 api.action('age:kids');
-assert.equal(api.state.player.ageGroup,'senior');
+assert.equal(api.state.player.ageGroup,'kids');
 
 const planPending=buildNotificationPlan({
  state:{player:{name:'Raghav'},settings:{notifDaily:true,notifStreakSaver:true,notifTime:'23:10',quietEnabled:true,quietStart:'22:00',quietEnd:'07:00'}},
@@ -311,8 +310,8 @@ delete api.state.unlockedThemes.midnight;
 delete api.state.unlockedThemes.neon;
 api.state.settings.appearance='light';
 api.action('appearance:dark');
-assert.equal(!!api.state.unlockedThemes.midnight,false,'Dark appearance must not unlock Midnight theme for free');
-assert.equal(api.state.settings.appearance,'light','Dark appearance must not stay selected when no dark theme is unlocked');
+assert.equal(api.state.theme,'midnight');
+assert.equal(api.state.settings.appearance,'dark','Dark appearance is available to new players');
 
 api.configure('practice',0,0);api.setup.difficulty=3;api.setup.guided=false;api.begin();
 assert.equal(api.game.difficulty,3,'Practice must strictly respect explicit Advanced difficulty');
@@ -339,4 +338,186 @@ api.action('openStore');
 assert.match(api.dialog.innerHTML,/Ask a Parent or Guardian/);
 api.state.profile='learner';
 
-console.log('Settings subpages, legacy save migration, multi-profile isolation, quiet hours, DOB/lock rules, app tour & streak alerts passed.');
+// Verify Aptitude Study Hub, 25 chapters, 75 levels (3 tiers/chapter), SVG diagrams, dynamic drills, mixed quiz, Mind DNA links & validation
+const {aptitudeChapters,aptitudePillars,levelTiers,aptitudeSummary,chapterDiagram,isLevelUnlocked,starsForDrill,buildChapterDrill,buildLevelDrill,buildMixedAptitudeQuiz}=await import('./dist/aptitude.js');
+const {validatePlayerName}=await import('./dist/profiles.js');
+const {mechanics}=await import('./dist/engine.js');
+assert.equal(aptitudePillars.length,4);
+assert.equal(levelTiers.length,3);
+assert.equal(aptitudeChapters.length,25);
+for(const ch of aptitudeChapters){
+ assert(ch.concept.length>=2 && ch.keyIdea && ch.trap,'Concept/trap missing for '+ch.id);
+ assert(chapterDiagram(ch.id).includes('<svg'),'Missing SVG diagram for '+ch.id);
+ assert(ch.formulas.length>=1,'Formulas missing for '+ch.id);
+ assert(ch.examples.length>=2,'Examples missing for '+ch.id);
+ assert.equal(buildChapterDrill(ch.id,0).length,5,'Expected 5 base drills for '+ch.id);
+ for(const tier of [1,2,3]){
+  assert.equal(ch.levels[tier].length,5,'Expected 5 drills at tier '+tier+' for '+ch.id);
+  for(const attempt of [0,1,2]){
+   const set=buildLevelDrill(ch.id,tier,attempt);
+   assert.equal(set.length,5);
+   for(const q of set){
+    assert.equal(q.choices.length,4);
+    assert(q.ans>=0 && q.ans<4);
+    assert(q.explain.length>10);
+   }
+  }
+ }
+ if(ch.practiceLink){
+  assert(mechanics[ch.practiceLink.world]?.[ch.practiceLink.mechanic],'Invalid practiceLink in '+ch.id);
+ }
+}
+assert.equal(isLevelUnlocked({},'percentages',1),true);
+assert.equal(isLevelUnlocked({},'percentages',2),false);
+assert.equal(isLevelUnlocked({},'percentages',3),false);
+assert.equal(isLevelUnlocked({aptitude:{levels:{'percentages:1':{best:4,stars:2}}}},'percentages',2),true);
+assert.equal(isLevelUnlocked({aptitude:{levels:{'percentages:1':{best:4,stars:2}}}},'percentages',3),false);
+assert.equal(isLevelUnlocked({aptitude:{levels:{'percentages:1':{best:4,stars:2},'percentages:2':{best:3,stars:1}}}},'percentages',3),true);
+assert.equal(starsForDrill(5),3);
+assert.equal(starsForDrill(4),2);
+assert.equal(starsForDrill(3),1);
+assert.equal(starsForDrill(2),0);
+
+for(const ch of aptitudeChapters){
+ for(const tier of [1,2,3]){
+  const originals=new Map(ch.levels[tier].map(q=>[q.q,q.choices[q.ans]]));
+  for(let attempt=1;attempt<=12;attempt++){
+   const retry=buildLevelDrill(ch.id,tier,attempt);
+   assert.equal(retry.length,5);
+   for(const q of retry){
+    assert.equal(new Set(q.choices).size,4);
+    if(originals.has(q.q))assert.equal(q.choices[q.ans],originals.get(q.q));
+    if(tier===3)assert(originals.has(q.q),'Speed retry lost its level-specific question');
+   }
+  }
+ }
+}
+const mixed=buildMixedAptitudeQuiz(123);
+assert.equal(new Set(mixed.map(q=>q.chapterId)).size,5);
+assert.equal(mixed.length,5);
+assert(mixed.every(q=>q.choices.length===4 && q.ans>=0 && q.ans<4 && q.topicTitle));
+
+assert.equal(validatePlayerName('!').ok,false);
+assert.equal(validatePlayerName('a').ok,false);
+assert.equal(validatePlayerName('  Asha  ').clean,'Asha');
+
+// Verify invalid DOB & invalid name validation during onboarding
+api.action('replayOnboardingDo');
+api.state.player.nameLocked=false;
+api.state.player.name='!!';
+api.action('onbNext');
+assert.match(element('#main').innerHTML,/Step 1 of 4/);
+assert.match(element('#main').innerHTML,/class="fieldError"/);
+api.state.player.name='Asha';
+api.state.player.dobRaw='2099-01-01';
+api.action('onbNext');
+assert.match(element('#main').innerHTML,/Step 1 of 4/);
+assert.match(element('#main').innerHTML,/valid birth date/);
+delete api.state.player.dobRaw;
+api.action('onbNext');
+assert.match(element('#main').innerHTML,/Step 2 of 4/);
+api.state.player.learningGoal='aptitude';
+api.action('onbNext');
+assert.match(element('#main').innerHTML,/Step 3 of 4/);
+api.state.player.pendingExp='Intermediate';
+api.action('startAt:chapters');
+api.action('onbNext');
+assert.match(element('#main').innerHTML,/Aptitude Chapters/);
+api.action('onbFinish');
+api.action('onbEnterHub');
+assert.match(element('#main').innerHTML,/Aptitude &amp; Formulas/);
+
+// Verify Syllabus, Formula Sheet, Saved tabs, Chapter Reader (SVG + Callouts + Examples + 3-tier levels)
+api.action('learnTab:formulas');
+assert.match(element('#main').innerHTML,/formulaRuleRow/);
+assert.match(element('#main').innerHTML,/refTable/);
+api.action('learnFilter:quant');
+assert.match(element('#main').innerHTML,/Percentages/);
+api.action('toggleBookmark:percentages');
+api.action('learnFilter:saved');
+assert.match(element('#main').innerHTML,/Percentages/);
+api.action('chapter:percentages');
+assert.match(element('#main').innerHTML,/lessonSvg/);
+assert.match(element('#main').innerHTML,/Changing the base/);
+assert.match(element('#main').innerHTML,/Formulas &amp; Shortcuts/);
+assert.match(element('#main').innerHTML,/Worked Examples/);
+assert.match(element('#main').innerHTML,/levelTierGrid/);
+assert.match(element('#main').innerHTML,/Level 1/);
+assert.match(element('#main').innerHTML,/Level 2/);
+assert.match(element('#main').innerHTML,/Level 3/);
+assert.match(element('#main').innerHTML,/Practice This Topic/);
+assert.equal(aptitudeSummary(api.state).readCount,1);
+assert.equal(aptitudeSummary(api.state).totalLevels,75);
+assert.equal(aptitudeSummary(api.state).maxStars,225);
+
+// Pass Level 1 (+10 coins, 3 stars) -> unlocks Level 2; retrying must not farm coins
+const coinsBeforeDrill=api.state.coins;
+api.action('startDrill:percentages:1');
+for(const q of api.drillSession.questions){
+ api.action('drillAns:'+q.ans);
+ api.action('drillNext');
+}
+assert.match(element('#main').innerHTML,/5 \/ 5 \(100%\)/);
+assert.match(element('#main').innerHTML,/drillStatsRow/);
+assert.equal(api.state.coins,coinsBeforeDrill+10,'First passing Level 1 drill should award +10 coins');
+assert.equal(aptitudeSummary(api.state).levelsCleared,1);
+assert.equal(aptitudeSummary(api.state).starsEarned,3);
+
+api.action('startDrill:percentages:1');
+for(const q of api.drillSession.questions){
+ api.action('drillAns:'+q.ans);
+ api.action('drillNext');
+}
+assert.equal(api.state.coins,coinsBeforeDrill+10,'Retrying passed Level 1 drill must not award repeat coins');
+
+// Pass Level 2 (+15 coins, 3 stars) -> unlocks Level 3
+api.action('startDrill:percentages:2');
+for(const q of api.drillSession.questions){
+ api.action('drillAns:'+q.ans);
+ api.action('drillNext');
+}
+assert.equal(api.state.coins,coinsBeforeDrill+25,'First passing Level 2 drill should award +15 coins');
+assert.equal(aptitudeSummary(api.state).levelsCleared,2);
+
+// Start Level 3 (timed 4-minute speed drill when relaxedMode is off, +25 coins on pass)
+api.state.settings.relaxedMode=false;
+api.action('startDrill:percentages:3');
+assert.equal(api.drillSession.timed,true,'Level 3 drill must enable timer');
+assert.equal(api.drillSession.parSec,240,'Level 3 drill must use 240s par timer');
+for(const q of api.drillSession.questions){
+ api.action('drillAns:'+q.ans);
+ api.action('drillNext');
+}
+assert.equal(api.state.coins,coinsBeforeDrill+50,'First passing Level 3 drill should award +25 coins');
+assert.equal(aptitudeSummary(api.state).levelsCleared,3);
+assert.equal(aptitudeSummary(api.state).starsEarned,9);
+
+// Mixed 5-Q Quiz works across pillars
+api.action('startMixedQuiz');
+for(const q of api.drillSession.questions){
+ api.action('drillAns:'+q.ans);
+ api.action('drillNext');
+}
+assert.match(element('#main').innerHTML,/Mixed Aptitude Quiz/);
+
+// Mind DNA progress view includes Read CTA alongside Practice CTA and Aptitude stats
+api.action('achievements');
+assert.match(element('#main').innerHTML,/Read: /);
+assert.match(element('#main').innerHTML,/Aptitude levels/);
+
+// Play keeps puzzles visible for every learning focus
+api.action('home');
+const homeHtml=element('#main').innerHTML;
+assert.doesNotMatch(homeHtml,/class="studyBanner"/);
+assert.match(homeHtml,/<h1>/);
+
+// Backup sanitization validates aptitude levels & learningGoal
+const aptBackup=sanitizeBackupPayload({stars:{1:3},player:{learningGoal:'invalid'},aptitude:{read:{percentages:1},bookmarks:{ratios:true},drills:{percentages:{best:99,attempts:2}},levels:{'percentages:1':{best:99,stars:9,attempts:3,bestSec:120}}}});
+assert.equal(aptBackup.player.learningGoal,'balanced');
+assert.equal(aptBackup.aptitude.read.percentages,true);
+assert.equal(aptBackup.aptitude.drills.percentages.best,5);
+assert.equal(aptBackup.aptitude.levels['percentages:1'].best,5);
+assert.equal(aptBackup.aptitude.levels['percentages:1'].stars,3);
+
+console.log('Settings subpages, legacy save migration, multi-profile isolation, quiet hours, editable profiles, app tour & streak alerts passed.');
+console.log('Aptitude curriculum (25 chapters, 75 levels, 225 stars), SVG diagrams, dynamic drills, mixed quiz, form validation & Mind DNA study links passed.');
