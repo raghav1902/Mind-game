@@ -23,16 +23,17 @@ export const otherChapters = [
     pillar: 'logic',
     skillId: 'math',
     title: 'Number Series & Sequences',
-    subtitle: "Look between the terms",
+    subtitle: "Write the gaps between numbers first",
     readTime: '2 min',
     practiceLink: { world: 0, mechanic: 0, label: 'Play Missing Numbers' },
     concept: [
-      "Subtract each term from the next and write those differences on a second row underneath; if that second row climbs by a steady amount, predict the next gap before jumping back up to the sequence.",
-      "Alternating jumps reveal themselves when you circle every second position."
+      "Subtract each number from the next and write the gaps underneath.",
+      "Patterns jump out fast.",
+      "If the gaps grow steadily (like +2, +4, +6, +8) or alternate between two rules, you will spot the next number right away."
     ],
-    noteTitle: "A suspect term",
-    keyIdea: "A single wrong term inside a sequence changes both gaps beside it.",
-    trap: "Check your proposed rule against the beginning of the row as well as the end.",
+    noteTitle: "Spotting a wrong number",
+    keyIdea: "One wrong number in a series breaks both gaps around it — the gap before it and the gap after it.",
+    trap: "Always test your rule on the first two or three numbers, not just the last two.",
     formulas: [
       { name: 'Arithmetic Progression (AP)', expr: 'aₙ = a₁ + (n − 1) × d', note: 'Constant gap d between neighbours.' },
       { name: 'Geometric Progression (GP)', expr: 'aₙ = a₁ × r^(n−1)', note: 'Constant ratio r between neighbours.' },
@@ -85,16 +86,17 @@ export const otherChapters = [
     pillar: 'logic',
     skillId: 'focus',
     title: 'Clocks & Calendars',
-    subtitle: "Two hands, two speeds",
+    subtitle: "Minute hand moves 6°/min, hour hand moves 0.5°/min",
     readTime: '3 min',
     practiceLink: { world: 11, mechanic: 1, label: 'Play Clock & Time' },
     concept: [
-      "The minute hand sweeps six degrees every minute while the hour hand creeps half a degree in the same sixty seconds, leaving a net separation rate of 5.5° per minute.",
-      "For calendar shifts, discard full seven-day weeks first."
-],
-    noteTitle: "After noon",
-    keyIdea: "On a twelve-hour dial, 13:30 and 1:30 give the same hand positions.",
-    trap: "If the difference between the hand positions exceeds 180°, subtract it from 360° for the smaller angle.",
+      "Every minute, the minute hand moves 6° while the hour hand creeps 0.5° — so the gap between them changes by 5.5° per minute.",
+      "Keep it simple.",
+      "For calendar days, divide total days by 7 and use only the remainder (called 'odd days') to count forward from the starting weekday."
+    ],
+    noteTitle: "24-hour times",
+    keyIdea: "On a 12-hour clock, 13:30 and 1:30 have the exact same hand positions.",
+    trap: "If your clock angle formula gives more than 180°, subtract it from 360° to get the smaller angle.",
     refTable: {
       headers: ['Span', 'Odd Days'],
       rows: [
@@ -155,15 +157,16 @@ export const otherChapters = [
     pillar: 'logic',
     skillId: 'logic',
     title: 'Coding, Directions & Blood Relations',
-    subtitle: "Keep a trace of each move",
+    subtitle: "Draw small arrows for turns & track N/S/E/W",
     readTime: '3 min',
     concept: [
-      "Jot down east and north coordinates before moving.",
-      "Turning left rotates your heading without changing your coordinates until you walk, and for letter ciphers you should verify the exact shift on every character of the sample word."
-],
-    noteTitle: "A change of direction",
-    keyIdea: "Draw a short arrow after every turn. Use its tip as the starting point for the next move.",
-    trap: "A turn to the left depends on which way you were facing.",
+      "Sketch each step as a short arrow on paper.",
+      "Start at (0, 0) and track East/West and North/South separately so you can use Pythagoras' theorem at the end for straight-line distance.",
+      "For letter codes, check the + or − alphabet shift on every letter of the sample word — not just the first one."
+    ],
+    noteTitle: "Left vs. Right turns",
+    keyIdea: "Turning left or right changes which way you face, but you only move when the next distance is given.",
+    trap: "If you are facing South, turning LEFT sends you East — always picture which way you are currently facing.",
     refTable: {
       headers: ['Anchor', 'E', 'J', 'O', 'T', 'Y'],
       rows: [
@@ -222,16 +225,17 @@ export const otherChapters = [
     pillar: 'logic',
     skillId: 'logic',
     title: 'Syllogisms, Deduction & Ordering',
-    subtitle: "Try to draw a counterexample",
+    subtitle: "Draw circles to test what MUST be true",
     readTime: '3 min',
     practiceLink: { world: 3, mechanic: 5, label: 'Play Ordering Challenge' },
     concept: [
-      "Draw the circle of ushers completely inside the badge-holder circle.",
-      "Now place all singers inside the badge circle yet outside the usher circle—both premises still hold, proving a singing usher is possible without being forced."
-],
-    noteTitle: "Reading “some”",
-    keyIdea: "One example is enough to satisfy a statement that begins with “some.”",
-    trap: "If all ushers wear badges, some badge holders may still not be ushers.",
+      "Draw simple overlapping circles (Venn diagrams) for each rule.",
+      "Don't assume extra overlaps.",
+      "If 'All cats are pets' and 'Some pets are brown', the brown circle can sit inside pets without touching cats — so 'Some cats are brown' is possible, NOT guaranteed."
+    ],
+    noteTitle: "What 'Some' means",
+    keyIdea: "In logic, 'Some' means 'at least one' — it never guarantees 'some are not'.",
+    trap: "If 'All A are B', it does NOT mean 'All B are A' — some B can still sit outside A.",
     formulas: [
       { name: 'Row Rank Total', expr: 'Total = Left Rank + Right Rank − 1', note: 'Overlap between two ranks: (L + R) − Total − 2.' },
       { name: 'Either/Or Syllogism Pair', expr: '"Some A are B" + "No A are B"', note: 'Complementary pair when neither follows individually.' }
@@ -283,15 +287,16 @@ export const otherChapters = [
     pillar: 'logic',
     skillId: 'logic',
     title: 'Data Sufficiency',
-    subtitle: "Stop when the answer is forced",
+    subtitle: "Do you have enough info to get ONE clear answer?",
     readTime: '3 min',
     concept: [
-      "Plug in two distinct values that obey Statement I. If they produce different outcomes, Statement I alone fails.",
-      "Clear your scratchpad completely before testing Statement II."
-],
-    noteTitle: "A yes-or-no question",
-    keyIdea: "A definite “no” answers a yes-or-no question just as fully as a definite “yes.”",
-    trap: "Keep the domain in sight. An integer constraint can rule out a fraction that would otherwise fit.",
+      "You don't need to finish the full calculation — just check if the clues force ONE unique answer.",
+      "Test Statement I alone first.",
+      "Try plugging in two different valid numbers: if they give two different answers, Statement I alone is not enough, so clear your head and test Statement II alone."
+    ],
+    noteTitle: "Yes-or-No questions",
+    keyIdea: "A guaranteed 'No' is just as sufficient as a guaranteed 'Yes' — it only fails if the answer could be either Yes or No.",
+    trap: "Never carry clues from Statement I over into Statement II when testing Statement II by itself.",
     formulas: [
       { name: 'Yes / No Question Rule', expr: 'Always YES = Sufficient  |  Always NO = Sufficient', note: 'Sometimes Yes and sometimes No = NOT sufficient.' },
       { name: 'Value Question Rule', expr: 'Exactly ONE value = Sufficient', note: 'Multiple possible values (like ±5) = NOT sufficient.' }
@@ -343,16 +348,17 @@ export const otherChapters = [
     pillar: 'verbal',
     skillId: 'words',
     title: 'Synonyms, Antonyms & Analogies',
-    subtitle: "Name the link before the next word",
+    subtitle: "Connect the first pair with a simple sentence",
     readTime: '2 min',
     practiceLink: { world: 10, mechanic: 3, label: 'Play Synonym Pairs' },
     concept: [
-      "Build a short bridge sentence: a kiln fires pottery.",
-      "Test every option inside that exact frame, keeping direction and degree intact—if an antonym flips to a partial synonym, reject it right away."
+      "For analogies like 'Kiln : Pottery', make a quick sentence: 'A kiln bakes pottery.'",
+      "Keep the exact order.",
+      "Plug each answer choice into that same sentence and pick the one that fits both the meaning and the direction."
     ],
-    noteTitle: "Choosing between near matches",
-    keyIdea: "In an analogy, substitute your candidate into the same sentence you used for the first pair.",
-    trap: "A word can match the subject matter and still express the wrong relationship.",
+    noteTitle: "Watch the degree",
+    keyIdea: "Synonyms and antonyms should match in strength too — e.g., 'furious' pairs better with 'ecstatic' than with 'mildly pleased'.",
+    trap: "A word from the same topic (like 'clay' for 'kiln') can still be wrong if it breaks the exact relationship.",
     refTable: {
       headers: ['Root / Prefix', 'Meaning', 'Examples'],
       rows: [
@@ -412,15 +418,16 @@ export const otherChapters = [
     pillar: 'verbal',
     skillId: 'words',
     title: 'Grammar & Sentence Correction',
-    subtitle: "Find the subject beneath the extra words",
+    subtitle: "Strip away extra middle words to match subject & verb",
     readTime: '2 min',
     concept: [
-      "Cross out the prepositional phrase.",
-      "In “The tin of spare keys rattles,” hiding “of spare keys” leaves “The tin rattles,” exposing the singular subject immediately."
-],
-    noteTitle: "Two clauses",
-    keyIdea: "Read each clause separately to locate its subject and verb before comparing their tenses.",
-    trap: "A phrase inside commas can put several words between a subject and its verb.",
+      "Mentally cross out extra phrases between the subject and the verb.",
+      "Read what is left.",
+      "In 'The box of spare keys rattles', hiding 'of spare keys' leaves 'The box rattles' — making it obvious that singular 'box' needs 'rattles'."
+    ],
+    noteTitle: "Two clauses in one sentence",
+    keyIdea: "Split long sentences into parts and check each part's own subject, verb, and time tense separately.",
+    trap: "Words between commas (like ', along with her friends,') do not change whether the main subject is singular or plural.",
     formulas: [
       { name: 'Connector Verb Rule', expr: 'A + as well as / with + B  ⇒  Verb matches A', note: 'Whereas "Either A or B" matches B.' },
       { name: 'Fixed Pairs', expr: 'No sooner... than  |  Hardly... when  |  Prefer... to', note: 'Also "senior / junior / superior + to" (never "than").' }
@@ -472,15 +479,16 @@ export const otherChapters = [
     pillar: 'verbal',
     skillId: 'words',
     title: 'Para-Jumbles & Sentence Ordering',
-    subtitle: "Find the sentence that needs a predecessor",
+    subtitle: "Spot pronouns like 'it', 'they', and 'however' to link lines",
     readTime: '3 min',
     concept: [
-      "A line opening with “Behind it” cannot stand first because “it” still needs an owner.",
-      "Pair pronouns, definite nouns, and cause-and-effect pivots first, then read the four lines aloud as one continuous scene."
-],
-    noteTitle: "Checking the final line",
-    keyIdea: "A closing sentence may depend on an earlier object even when it contains no linking word.",
-    trap: "Try reading two candidate orders aloud. Look for the earliest line that assumes an unexplained event.",
+      "A sentence starting with 'It', 'They', 'This', or 'However' cannot come first — it is pointing back to something already introduced.",
+      "Link those pairs first.",
+      "Once you lock two or three sentences into a natural pair, read the full order from start to finish to verify it flows smoothly."
+    ],
+    noteTitle: "Checking the ending",
+    keyIdea: "The last sentence usually wraps up the main point or gives the final result of the action.",
+    trap: "Do not guess just from the first sentence — check every link between neighbouring lines.",
     formulas: [
       { name: 'Mandatory Pair Check', expr: 'Full Name → Acronym  |  Noun → Pronoun', note: 'Example: "Solar panels..." must precede "These panels..."' },
       { name: 'Contrast Pivot', expr: '[Claim] → However / Yet → [Counterpoint]', note: 'Transition words bind directly to the sentence before them.' }
@@ -682,15 +690,16 @@ export const otherChapters = [
     pillar: 'verbal',
     skillId: 'words',
     title: 'Reading Comprehension & Vocab',
-    subtitle: "How far does the passage take you?",
+    subtitle: "Stick strictly to what the passage actually proves",
     readTime: '3 min',
     concept: [
-      "Notices settle rules; diaries only log one witness's view.",
-      "Before picking an inference, point to the exact line that backs it and check whether any condition—a time window, one branch, or a single observer—narrows its reach."
-],
-    noteTitle: "A narrower claim",
-    keyIdea: "When a report covers one afternoon, keep your conclusion within that afternoon unless the text supplies more evidence.",
-    trap: "Words such as “all” and “always” add scope. Check whether the writer actually gave them that scope.",
+      "Treat the passage like your only source of truth.",
+      "Point to the exact line.",
+      "Before picking an answer, check if it adds outside assumptions or stretches a narrow example (like 'one rainy Tuesday') into a broad claim."
+    ],
+    noteTitle: "Scope matters",
+    keyIdea: "If a report only studied one branch or one afternoon, your conclusion cannot speak for every branch or every day.",
+    trap: "Extreme words like 'all', 'always', 'only', and 'never' in an option are usually wrong unless the passage uses them too.",
     formulas: [
       { name: 'Tone Elimination', expr: 'Objective / Analytical ≠ Angry / Sarcastic', note: 'Most exam passages are balanced, cautious, or informative.' }
     ],
@@ -906,16 +915,17 @@ export const otherChapters = [
     pillar: 'visual',
     skillId: 'visual',
     title: 'Mirrors, Turns & Painted Cubes',
-    subtitle: "Pin one corner in place",
+    subtitle: "Track one corner or arrow through each flip or turn",
     readTime: '3 min',
     practiceLink: { world: 5, mechanic: 0, label: 'Play Mirror Studio' },
     concept: [
-      "Picture a corner arrow on a square card.",
-      "Across a vertical mirror the arrow flips from left to right at the exact same height, whereas turning the card ninety degrees carries both the corner and the arrow's direction with it."
-],
-    noteTitle: "A fold line",
-    keyIdea: "Reflect each point along the perpendicular to the fold, keeping its distance from the line.",
-    trap: "A point on the fold stays in place.",
+      "Do not try to flip the whole picture at once — pick one corner or arrow and track where it goes.",
+      "Flips and turns differ.",
+      "A vertical mirror swaps left and right at the same height, while a 90° turn moves the corner around the square."
+    ],
+    noteTitle: "Paper folding",
+    keyIdea: "Every hole or mark mirrors across the fold line at the exact same distance on the other side.",
+    trap: "Any point sitting directly on the fold line stays in place and does not move.",
     refTable: {
       headers: ['Painted Faces (n×n×n)', 'Formula', 'For 4×4×4 (64 cubes)'],
       rows: [
@@ -976,16 +986,17 @@ export const otherChapters = [
     pillar: 'visual',
     skillId: 'math',
     title: 'Data Interpretation & Grids',
-    subtitle: "Read the column heading first",
+    subtitle: "Check the units and column headers before calculating",
     readTime: '3 min',
     practiceLink: { world: 2, mechanic: 0, label: 'Play Pocket Sudoku' },
     concept: [
-      "Separate raw counts from rates before doing arithmetic.",
-      "Check the unit and time period at the top of each column, and whenever you combine percentages from two plants or regions, recover the underlying totals first unless both groups are identical in size."
+      "Read the table title and column units (like 'in thousands' or '%') before touching any numbers.",
+      "Watch out for percentages.",
+      "Never average two percentages from different-sized groups — convert them back to real counts first, add them, and then divide."
     ],
-    noteTitle: "Two different totals",
-    keyIdea: "For a share, use the total for the column or period named in the question.",
-    trap: "Round at the end so that rounded intermediate values do not change a close comparison.",
+    noteTitle: "Pick the right denominator",
+    keyIdea: "For 'share of total', divide by the exact row or column total named in the question.",
+    trap: "Keep full numbers until the very last step — rounding too early can flip close answer choices.",
     formulas: [
       { name: 'Pie Chart Angle', expr: 'Angle = (% Share) × 3.6°', note: '10% = 36°, 25% = 90°, 15% = 54°.' },
       { name: 'Percentage Point vs % Growth', expr: '20% → 25% is +5 pp, but +25% relative growth', note: '(25 − 20)/20 = +25%.' },

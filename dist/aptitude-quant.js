@@ -6,16 +6,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Number System & Divisibility',
-    subtitle: "Read a power from its last digit",
+    subtitle: "Find the last digit of big powers in seconds",
     readTime: '3 min',
     concept: [
-      "Powers repeat their last digits sooner than you expect. Multiply 8 by itself a few times and watch the ones column: 8, 4, 2, 6, then 8 again.",
-      "Stop there.",
-      "Once a digit repeats, the whole cycle locks in, so you only need the remainder when the exponent is divided by the cycle length."
-],
+      "Last digits repeat in short loops. Multiply 7 by itself: 7, 49, 343, 2401 — the last digits are 7, 9, 3, 1, and then 7 again.",
+      "It is that simple.",
+      "Divide the power by 4 (the loop length) and use the remainder to pick the matching digit in the loop."
+    ],
     noteTitle: "Divisibility by 11",
-    keyIdea: "The alternating digit sum may be zero or any multiple of 11.",
-    trap: "A remainder of zero puts a positive exponent at the last position of its cycle.",
+    keyIdea: "Add every second digit into two groups, then subtract. If the difference is 0, 11, or 22, the number divides by 11.",
+    trap: "If the power divides by 4 with remainder 0 (like 7⁸), pick the 4th digit in the loop, not the 0th.",
     refTable: {
       headers: ['Divisor', 'Fast Rule'],
       rows: [
@@ -77,15 +77,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'HCF & LCM',
-    subtitle: "Cutting stock to size",
+    subtitle: "Biggest equal cut vs. next meeting time",
     readTime: '2 min',
     concept: [
-      "Suppose a workshop has two leftover lengths of cable to cut into identical sections with nothing wasted, which means the piece length has to divide both cables without leaving a stub—that largest shared divisor is the HCF.",
-      "A repeating schedule flips the setup: two separate bells meet again on the LCM."
+      "HCF (Highest Common Factor) is the biggest number that divides two values with nothing left over. Think of cutting 12m and 18m ropes into equal pieces — 6m is the longest cut that fits both.",
+      "LCM flips the question.",
+      "LCM (Least Common Multiple) is the smallest number both values reach together, like two bells ringing every 4 min and 6 min meeting again at 12 min."
     ],
-    noteTitle: "Matching cycles",
-    keyIdea: "To find the LCM from prime factors, keep the largest power of each prime that occurs.",
-    trap: "Before using the LCM for a schedule, check whether both events start at the same time.",
+    noteTitle: "Quick Shortcut",
+    keyIdea: "For any two numbers a and b, HCF × LCM is always equal to a × b.",
+    trap: "Before using LCM to find when two events meet again, check if they started at the exact same time.",
     formulas: [
       { name: 'Two-Number Rule', expr: 'HCF × LCM = a × b', note: 'Missing number = (HCF × LCM) / known number.' },
       { name: 'Fraction HCF / LCM', expr: 'HCF = HCF(num)/LCM(den)  |  LCM = LCM(num)/HCF(den)', note: 'Simplify fractions first.' },
@@ -138,16 +139,17 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Percentages',
-    subtitle: "Which quantity counts as the whole?",
+    subtitle: "Always ask: percent of what?",
     readTime: '3 min',
     practiceLink: { world: 11, mechanic: 2, label: 'Play Fraction Match' },
     concept: [
-      "Numbers without a base mislead.",
-      "A notice claiming bookings rose by twelve tells you almost nothing until you know whether the vehicle was a twelve-seat minibus or an eight-coach express train; divide by the starting count first."
+      "Percent just means 'out of 100'.",
+      "A jump of 20 people looks huge in a 40-person class (+50%), but tiny in a 1,000-seat hall (+2%) — so always divide the change by the starting value.",
+      "To find 10% of any number, move the decimal one step left; half of that gives 5%."
     ],
     noteTitle: "Changing the base",
-    keyIdea: "A fall from 100 to 80 is a 20% drop. Going back up by 20% of 80 reaches only 96.",
-    trap: "A percentage-point change is a subtraction. A rate rising from 5% to 7% gains two percentage points.",
+    keyIdea: "If 100 drops by 20% to 80, going back up by 20% only adds 20% of 80 (= 16), landing on 96 — not 100.",
+    trap: "Do not confuse percent change with percentage points: going from 5% to 7% is a 2 percentage-point rise, but a 40% relative jump.",
     refTable: {
       headers: ['Fraction', 'Percent', 'Fraction', 'Percent'],
       rows: [
@@ -209,15 +211,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Profit, Loss & Discount',
-    subtitle: "Follow the money through a sale",
+    subtitle: "Cost Price, Selling Price & Marked Price",
     readTime: '3 min',
     concept: [
-      "Keep a clean ledger.",
-      "Put the purchase price and any repair bills on the cost side, then set the sale proceeds opposite them so you see the rupee gain or loss before dividing by total cost."
-],
-    noteTitle: "Stacked discounts",
-    keyIdea: "Apply each discount to the price still on the tag after the preceding discount.",
-    trap: "Keep marked price, selling price and total cost on separate lines.",
+      "Every shop problem has three prices: Cost Price (what you paid), Marked Price (the tag), and Selling Price (what the buyer pays).",
+      "Keep them separate.",
+      "Profit or loss % is always calculated on Cost Price, while discounts are always taken off the Marked Price."
+    ],
+    noteTitle: "Two discounts in a row",
+    keyIdea: "Successive discounts do not simply add: 20% off followed by 10% off means taking 10% off the already-reduced 80%, giving 72% (28% total off).",
+    trap: "Never calculate profit % on the Selling Price unless the question explicitly asks for it — always divide profit by Cost Price.",
     formulas: [
       { name: 'Profit or Loss %', expr: '((SP − CP) / CP) × 100', note: 'Always divide by CP.' },
       { name: 'CP from SP', expr: 'CP = SP / (1 ± rate/100)', note: '10% loss ⇒ divide SP by 0.90.' },
@@ -271,15 +274,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Simple & Compound Interest',
-    subtitle: "Watch the balance between years",
+    subtitle: "Flat yearly growth vs. interest on interest",
     readTime: '3 min',
     concept: [
-      "Simple interest never compounds. Calculate one year on the original principal and multiply by the number of years.",
-      "Compound interest works differently because each closing balance becomes the new principal for the following period, so even a small rate pulls away from simple interest once two or three cycles pass."
-],
-    noteTitle: "Part of a year",
-    keyIdea: "In simple interest, express time in the same units as the quoted rate.",
-    trap: "With half-yearly compounding at a nominal annual rate, halve the rate and count twice as many periods.",
+      "Simple interest (SI) stays flat every year.",
+      "If you earn ₹100 on ₹1,000 in Year 1 at 10%, you earn the exact same ₹100 in Year 2 and Year 3.",
+      "Compound interest (CI) pays interest on your previous interest too — so in Year 2 you earn 10% on ₹1,100 (₹110), making your balance grow faster."
+    ],
+    noteTitle: "Part-year time",
+    keyIdea: "If time is given in months, divide by 12 to turn it into years before using P × R × T / 100.",
+    trap: "When interest compounds half-yearly, cut the yearly rate in half and double the number of years.",
     formulas: [
       { name: 'Simple Interest', expr: 'SI = (P × R × T) / 100', note: 'Amount = P + SI.' },
       { name: 'Compound Amount', expr: 'A = P(1 + R/100)ᵀ', note: 'CI = A − P.' },
@@ -332,15 +336,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Ratio, Proportion & Partnership',
-    subtitle: "Count equal shares",
+    subtitle: "Turn ratios into equal-sized parts",
     readTime: '2 min',
     concept: [
-      "Draw ratios as bars made of equal squares—four squares for one side, seven for the other—and immediately a difference of 30 turns into three squares worth 10 each, or a combined total of 110 gives eleven squares.",
-      "Everything snaps into place once one square gets its value."
+      "Think of a ratio like 4 : 7 as 4 equal boxes for A and 7 identical boxes for B.",
+      "Find one box first.",
+      "If B has 30 more than A, those 3 extra boxes equal 30, so 1 box = 10 — making A = 40 and B = 70."
     ],
-    noteTitle: "A useful scale",
-    keyIdea: "Multiplying both sides of a ratio by the same positive number preserves it.",
-    trap: "Two ratios can share a quantity. Match its share count before joining them.",
+    noteTitle: "Joining two ratios",
+    keyIdea: "To combine A:B = 2:3 and B:C = 4:5, scale both so the shared letter B matches (here B = 12, giving 8:12:15).",
+    trap: "You can multiply or divide both sides of a ratio by the same number, but never add or subtract a fixed number from both.",
     formulas: [
       { name: 'Splitting T in a : b', expr: 'Share₁ = T × a/(a+b)', note: 'Find 1 part = T / (a + b) first.' },
       { name: 'Proportion Rule', expr: 'a : b :: c : d  ⇒  a × d = b × c', note: 'Mean proportional of a, b is √(ab).' },
@@ -393,15 +398,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Averages & Age Problems',
-    subtitle: "Recover the total first",
+    subtitle: "Multiply average by count to get the sum",
     readTime: '2 min',
     concept: [
-      "Recover the sum first.",
-      "Multiplying the mean by the count turns averages back into ordinary addition, which makes replacing one outlier or combining two unequal groups straightforward."
+      "Total = Average × Count.",
+      "Whenever a question gives you an average of 5 numbers (say 20), immediately turn it into the total sum (5 × 20 = 100).",
+      "Once you have the total, adding a new person or replacing someone becomes simple addition and subtraction."
     ],
-    noteTitle: "Unequal groups",
-    keyIdea: "The larger group contributes more observations to the combined mean.",
-    trap: "A missing value is the difference between the required total and the total you already know.",
+    noteTitle: "Age gaps never change",
+    keyIdea: "The age difference between two people stays the exact same forever, even as their age ratio changes over the years.",
+    trap: "Do not average two group averages directly if the groups have different sizes — find each group's total first.",
     formulas: [
       { name: 'Sum & Midpoint', expr: 'Sum = Avg × Count  |  Spaced Avg = (First + Last)/2', note: 'Works for any arithmetic progression.' },
       { name: 'Replacement Shift', expr: 'New − Old = Count × (Δ Avg)', note: 'If avg of 8 rises by 2, new = old + 16.' },
@@ -454,15 +460,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Time, Speed, Trains & Boats',
-    subtitle: "Keep one clock for the whole journey",
+    subtitle: "Distance = Speed × Time",
     readTime: '3 min',
     concept: [
-      "Break every journey into legs on paper, writing distance and clock time beside each segment—including roadside stops if the question quotes overall speed—so you never accidentally average two speeds that covered unequal durations.",
-      "Total distance over total clock time settles it."
+      "Average speed is ALWAYS Total Distance ÷ Total Time — never just the average of two speeds.",
+      "Watch your units.",
+      "To convert km/h to m/s, multiply by 5/18; to go from m/s to km/h, multiply by 18/5."
     ],
-    noteTitle: "Passing a platform",
-    keyIdea: "A train clears a platform once its rear has passed the far end. The front travels the combined lengths.",
-    trap: "Convert km/h to m/s by multiplying by 5/18 before using lengths in metres.",
+    noteTitle: "Train crossing a platform",
+    keyIdea: "A train finishes crossing a platform only when its last coach leaves, so total distance = Train length + Platform length.",
+    trap: "When two objects move in opposite directions, add their speeds; when moving in the same direction, subtract them.",
     formulas: [
       { name: 'Unit Conversion', expr: 'km/h × (5/18) = m/s', note: '54 km/h = 15 m/s; 72 km/h = 20 m/s.' },
       { name: 'Round-Trip Average Speed', expr: '2xy / (x + y)', note: 'Only when forward and return distances match.' },
@@ -516,15 +523,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Time, Work & Pipes',
-    subtitle: "Measure a job in pieces",
+    subtitle: "Skip fractions using the LCM unit trick",
     readTime: '2 min',
     concept: [
-      "Avoid fractions when two people share a job.",
-      "Pick a total workload equal to a common multiple of their solo days—say 60 panels for 12-day and 15-day painters—so their daily outputs become neat integers (5 and 4 panels) that you can simply add."
-],
-    noteTitle: "A leak in the tank",
-    keyIdea: "An outlet subtracts from the inlet rate while both are open.",
-    trap: "If a worker joins halfway through, split the time at the moment they join.",
+      "Skip messy fractions like 1/12 + 1/15.",
+      "Pick a neat total job size using the LCM of the days — for 12 days and 15 days, pretend the job is 60 bricks.",
+      "Now A lays 5 bricks/day and B lays 4 bricks/day, so together they lay 9 bricks/day and finish in 60 ÷ 9 days."
+    ],
+    noteTitle: "Pipes & leaks",
+    keyIdea: "Treat a filling pipe as positive units/hour and a leaking drain pipe as negative units/hour, then add them.",
+    trap: "If someone joins or leaves mid-way, calculate how much work was done before the change and subtract it from the total.",
     formulas: [
       { name: 'LCM Unit Method', expr: 'Time = Total Units / Net Rate', note: 'Subtract drain rates from inlet rates.' },
       { name: 'Two-Worker Shortcut', expr: '(a × b) / (a + b)', note: 'Combined time for A (a days) and B (b days).' },
@@ -577,15 +585,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Mixtures & Alligation',
-    subtitle: "Track one ingredient",
+    subtitle: "Follow the pure ingredient, not just total litres",
     readTime: '3 min',
     concept: [
-      "Track the solid solute, not just the beaker volume.",
-      "Adding pure water dilutes the concentration while leaving the grams of salt untouched, whereas pouring out a quarter of a stirred tank removes exactly a quarter of the salt along with a quarter of the liquid."
+      "When you add pure water to a salt solution, the total volume goes up — but the actual grams of salt stay the same.",
+      "Focus on what stays constant.",
+      "For mixing two prices (say ₹30/kg and ₹50/kg) to hit ₹38/kg, use Alligation: cross-subtract (50−38 = 12 and 38−30 = 8) to get the 12:8 = 3:2 mix ratio."
     ],
-    noteTitle: "Repeated replacement",
-    keyIdea: "Each withdrawal of a well-mixed liquid leaves the same fraction of the original ingredient when the vessel is refilled to its previous volume.",
-    trap: "Mix thoroughly before using proportional withdrawal.",
+    noteTitle: "Repeated remove & refill",
+    keyIdea: "Each time you pour out a fraction (say 1/4) and refill with water, 3/4 of the original ingredient remains.",
+    trap: "In Alligation, always put the smaller and larger values on top and the target mean in the middle — never outside them.",
     formulas: [
       { name: 'Alligation Ratio', expr: 'Q_cheap / Q_dear = (d − m) / (m − c)', note: 'Works for prices, % concentrations, speeds, or averages.' },
       { name: 'Repeated Replacement', expr: 'Final = Initial × (1 − x / V)ⁿ', note: 'x drawn & replaced with another liquid n times.' }
@@ -637,15 +646,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Algebra, Equations & Indices',
-    subtitle: "Give the unknown a name",
+    subtitle: "Turn word sentences into simple x equations",
     readTime: '3 min',
     concept: [
-      "Name the unknown cleanly.",
-      "Translate each clause of a word problem into an operation on that letter, solve the equation, and plug your answer back into the original phrasing to catch reversed subtractions or dropped signs."
+      "Pick x for the number you want to find, then translate each phrase step by step: '5 more than twice x' becomes 2x + 5.",
+      "Plug your answer back in.",
+      "A quick 3-second check in the original sentence catches sign flips and reversed subtractions immediately."
     ],
-    noteTitle: "Two possible roots",
-    keyIdea: "Squaring removes the sign. Both 6 and −6 have square 36.",
-    trap: "After clearing a denominator, reject any value that would make the original denominator zero.",
+    noteTitle: "Squaring creates two roots",
+    keyIdea: "If x² = 36, then x can be either +6 or −6 — always check if negative answers make sense in the problem.",
+    trap: "If an equation has x in a denominator, make sure your final answer does not make that denominator equal to zero.",
     formulas: [
       { name: 'Reciprocal Squares', expr: 'x + 1/x = k  ⇒  x² + 1/x² = k² − 2', note: 'For x − 1/x = k, use k² + 2.' },
       { name: 'Reciprocal Cubes', expr: 'x + 1/x = k  ⇒  x³ + 1/x³ = k³ − 3k', note: 'If x − 1/x = k, then x³ − 1/x³ = k³ + 3k.' },
@@ -698,15 +708,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Probability & Permutations',
-    subtitle: "List the outcomes you are counting",
+    subtitle: "Probability = Favourable ÷ Total outcomes",
     readTime: '3 min',
     concept: [
-      "Count individual objects, not labels.",
-      "Three red marbles and one green marble give two colours yet four equally likely draws, and if you keep the first marble in your pocket, only three marbles remain in the bag for the second pick."
+      "Probability is always between 0 (impossible) and 1 (certain).",
+      "Count every single item, not just colours: a bag with 3 red balls and 1 green ball has 4 equally likely draws, so P(green) = 1/4.",
+      "If you draw a second ball without putting the first back, only 3 balls remain."
     ],
-    noteTitle: "At least one",
-    keyIdea: "It is often shorter to count the chance of none and subtract it from one.",
-    trap: "Only equally likely individual outcomes can be counted with equal weight.",
+    noteTitle: "The 'At Least One' shortcut",
+    keyIdea: "Instead of counting many winning cases, find the chance of NONE happening and subtract from 1: P(at least 1) = 1 − P(none).",
+    trap: "Multiply probabilities for 'AND' (both happen); add them for 'OR' (either happens, as long as they cannot happen together).",
     formulas: [
       { name: 'Permutations & Combinations', expr: 'nPr = n!/(n−r)!  |  nCr = n!/(r!(n−r)!)', note: 'Quick pair count: nC2 = n(n − 1)/2.' },
       { name: 'Complement Rule', expr: 'P(at least 1) = 1 − P(none)', note: 'Standard 52-card deck: 4 suits × 13 ranks (26 red, 26 black).' }
@@ -758,15 +769,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Mensuration (2D & 3D)',
-    subtitle: "Choose the right unit for the job",
+    subtitle: "Perimeter (edge), Area (surface), Volume (space)",
     readTime: '3 min',
     concept: [
-      "Check the unit first.",
-      "Fencing runs in metres, turf covers square metres, and water tanks hold cubic metres or litres—matching your unit to the question stops perimeter formulas from sneaking into area problems."
-],
-    noteTitle: "Scaling a drawing",
-    keyIdea: "Double every length and area grows fourfold. The volume of a similarly scaled solid grows eightfold.",
-    trap: "Convert all lengths to one unit before multiplying them.",
+      "Match the formula to what is being measured: fencing a garden is Perimeter (m), painting a wall is Area (m²), and filling a tank is Volume (m³).",
+      "Check your units first.",
+      "If one side is in metres and the other in centimetres, convert both to the same unit before multiplying."
+    ],
+    noteTitle: "Scaling shapes",
+    keyIdea: "If you double every side of a shape, its Area becomes 4× bigger (2²) and its Volume becomes 8× bigger (2³).",
+    trap: "Do not mix up radius (r) and diameter (d = 2r) in circle, cylinder, or sphere formulas.",
     refTable: {
       headers: ['Shape', 'CSA / Perimeter', 'Volume / Area'],
       rows: [
@@ -829,15 +841,16 @@ export const quantChapters = [
     pillar: 'quant',
     skillId: 'math',
     title: 'Geometry Basics',
-    subtitle: "Mark the angles you know",
+    subtitle: "Angles on lines, triangles, and circles",
     readTime: '3 min',
     concept: [
-      "Extend one edge of a triangle past its corner.",
-      "Because that straight line holds 180° and the triangle's three interior angles also sum to 180°, the exterior angle you just formed must equal the sum of the two opposite interior angles."
-],
-    noteTitle: "Similar triangles",
-    keyIdea: "Matching angles identify corresponding sides. Write both triangles in the same vertex order.",
-    trap: "A side opposite the largest angle must be the longest side.",
+      "Three rules solve most geometry questions: a straight line is 180°, a triangle's 3 angles add to 180°, and a full circle is 360°.",
+      "Watch for parallel lines.",
+      "When a diagonal line crosses two parallel lines, matching Z-angles and F-angles are equal, letting you copy known angles across the diagram."
+    ],
+    noteTitle: "Exterior angle shortcut",
+    keyIdea: "Extending one side of a triangle creates an outside angle equal to the sum of the two opposite inside angles.",
+    trap: "In a triangle, the longest side is always opposite the largest angle — never assume a drawing is to scale.",
     formulas: [
       { name: 'Polygon Interior Sum', expr: '(n − 2) × 180°', note: 'Each regular interior angle = (n−2)×180 / n.' },
       { name: 'Polygon Diagonals', expr: 'n(n − 3) / 2', note: 'Octagon (n=8) has 8 × 5 / 2 = 20 diagonals.' },

@@ -522,15 +522,39 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .notesGrid{color:var(--accentInk)}
 .choice.noteChoice{border-style:dotted;border-color:var(--purple)}
 
-/* Practice & Endless Mobile Setup Banner */
-.setupHead{display:flex;align-items:center;gap:12px;margin-bottom:14px}
-.setupIco{width:46px;height:46px;border-radius:14px;background:var(--tintSoft);color:var(--purple);border:1px solid var(--accentBorder);display:grid;place-items:center;flex-shrink:0}
-.setupIco .ico{width:23px;height:23px}
+/* Practice, Endless & Daily Setup Cards */
+.setupHead{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.setupIco{width:44px;height:44px;border-radius:14px;background:var(--tintSoft);color:var(--purple);border:1px solid var(--accentBorder);display:grid;place-items:center;flex-shrink:0}
+.setupIco .ico{width:22px;height:22px}
 .setupHead .pageTitle{margin:0 0 2px}
 .setupHead .lead{margin:0;font-size:.9rem}
 .setupPanel .field select{background:var(--surfaceAlt);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:10px 12px;font-weight:600}
 .setupPanel .primary,.setupPanel .secondary{min-height:46px;border-radius:12px}
 .setup .primary{width:100%}
+.setupPanel .seg button{min-height:44px;padding:8px 8px;line-height:1.25;font-size:.88rem;white-space:nowrap}
+.setupModeHint{margin:2px 0 0;font-size:.82rem;color:var(--muted);line-height:1.4}
+.setupPreview{padding:11px 13px;border-radius:12px;background:var(--tintSoft);border:1px solid var(--accentBorder);display:grid;gap:4px}
+.setupPreviewHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.setupPreviewHead strong{font-size:.92rem;color:var(--accentInk)}
+.setupPreviewHead span{font-size:12px;font-weight:700;color:var(--accentInk)}
+.setupPreview p{margin:0;font-size:.86rem;color:var(--ink);line-height:1.42}
+.setupStatsGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.setupStatBox{padding:10px 8px;border-radius:12px;background:var(--surfaceAlt);border:1px solid var(--line);text-align:center;display:grid;gap:2px}
+.setupStatBox strong{font-size:1.05rem;color:var(--ink);line-height:1.2}
+.setupStatBox small{font-size:12px;color:var(--muted);line-height:1.25}
+.setupExtraCard{margin-top:14px;padding:14px 16px;border-radius:16px;background:var(--surface);border:1px solid var(--line);display:grid;gap:10px}
+.setupExtraCard h2{margin:0;font-size:1rem}
+.setupGuideList{margin:0;padding-left:18px;display:grid;gap:6px;font-size:.88rem;color:var(--muted);line-height:1.45}
+.quickPickGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.quickPickBtn{display:grid;gap:2px;text-align:start;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surfaceAlt);color:var(--ink);min-height:44px}
+.quickPickBtn strong{font-size:.88rem;line-height:1.25}
+.quickPickBtn small{font-size:12px;color:var(--muted);line-height:1.3}
+.dailyMetaRow{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.dailyBadge{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:99px;background:var(--tintSoft);border:1px solid var(--accentBorder);color:var(--accentInk);font-size:12px;font-weight:700}
+.dailyTip{margin:8px 0 0;padding:10px 12px;border-radius:12px;background:var(--surfaceAlt);border:1px solid var(--line);font-size:.86rem;color:var(--ink);line-height:1.42}
+@media(max-width:360px){.quickPickGrid,.setupStatsGrid{grid-template-columns:1fr}}
+body.theme-midnight .setupExtraCard,body.theme-neon .setupExtraCard{background:#1f1e33;border-color:var(--line)}
+body.theme-midnight .setupStatBox,body.theme-neon .setupStatBox,body.theme-midnight .quickPickBtn,body.theme-neon .quickPickBtn,body.theme-midnight .dailyTip,body.theme-neon .dailyTip{background:#25243e;border-color:var(--line);color:#edf1ee}
 
 /* In-Game Mobile Stage & Thumb Dock */
 body.inGame main{display:flex;flex-direction:column}
@@ -609,7 +633,7 @@ body.theme-paper nav.tabBar .active{background:#f7e8ce;color:#7d3906}
 .dnaDelta.down{background:#fff0df;color:#9b5c00;border-color:#f0d7a3}
 .dnaNote{margin:10px 0 0;font-size:11.5px;color:var(--muted);line-height:1.4}
 .dnaMini{display:inline-block;margin-right:6px;padding:2px 7px;border-radius:99px;background:var(--tintSoft);color:var(--accentInk);font-weight:800;font-size:11px}
-@media(max-width:350px){.dnaInsights{grid-template-columns:1fr}}
+@media(max-width:520px){.dnaInsights{grid-template-columns:1fr}}
 body.theme-midnight .dnaCard,body.theme-neon .dnaCard{background:#1f1e33;border-color:var(--line);color:#eceaf6}
 body.theme-neon .dnaCard{background:#171a33}
 body.theme-midnight .dnaDot,body.theme-neon .dnaDot{stroke:#1f1e33}
@@ -861,12 +885,12 @@ body.theme-midnight .missingBox,body.theme-neon .missingBox{background:#342b1c;b
 
 /* Keep short rounds together and let tall boards grow with the document. */
 @media (max-width:900px), (pointer:coarse) {
- body.inGame .gamePanel{justify-content:flex-start;margin-block:0;gap:10px}
- body.inGame .gamePanel .panel.boardPanel{flex:1 0 auto;margin-top:0;padding:clamp(14px,4vw,24px)}
- body.inGame .boardStage{flex:1 0 auto;justify-content:center;padding-block:clamp(12px,3dvh,28px)}
+ body.inGame .gamePanel{justify-content:flex-start;margin-block:0;gap:12px;min-height:100%}
+ body.inGame .gamePanel .panel.boardPanel{flex:0 1 auto;margin-top:0;padding:clamp(14px,3.8vw,20px)}
+ body.inGame .boardStage{flex:0 0 auto;justify-content:flex-start;padding-block:8px 4px;gap:10px}
  body.inGame .hud{align-items:center;text-align:start;gap:8px}
  body.inGame .hud .movesPill{flex:none}
- body.inGame .gameDock{flex:none;margin-top:0}
+ body.inGame .gameDock{flex:none;margin-top:auto}
  body.inGame .feedbackSlot:empty + .boardTools{margin-top:0}
  body.inGame .boardPanel > .lead{align-self:flex-start;text-align:start;margin:0;max-width:48ch}
  body.inGame .gameDock .boardTools button{min-height:44px}
